@@ -52,7 +52,9 @@ export interface SongSyncBridge {
   mixEnabled: boolean;
   /** Có kèm Click đếm nhịp khi đang ghép cùng nhạc bài không */
   mixClickEnabled: boolean;
-  /** Nhạc YouTube / MP3 đang phát thực sự */
+  /** Nhạc YouTube / MP3 đang phát (kể cả khi tắt chế độ Ghép, dùng cho phím Space) */
+  isMediaPlaying: boolean;
+  /** Bộ đếm khóa pha nhạc + trống mẫu đang chạy thực sự */
   isBackingPlaying: boolean;
   /** Tốc độ phát nhạc nền (0.75 | 0.85 | 1 | 1.15) */
   playbackRate: number;
@@ -234,6 +236,7 @@ export function SongBackingPlayer({
     onSyncBridgeChange({
       mixEnabled: activeMix,
       mixClickEnabled,
+      isMediaPlaying: sourceMode !== "guitar" && isBackingPlaying,
       isBackingPlaying: activeMix ? isBackingPlaying : false,
       playbackRate: numericSpeed,
       beatOffsetSec: activeBeatOffsetSec,
@@ -259,6 +262,7 @@ export function SongBackingPlayer({
       onSyncBridgeChange({
         mixEnabled: false,
         mixClickEnabled: false,
+        isMediaPlaying: false,
         isBackingPlaying: false,
         playbackRate: 1,
         beatOffsetSec: 0,

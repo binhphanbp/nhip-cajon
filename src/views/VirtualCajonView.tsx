@@ -204,6 +204,7 @@ export function VirtualCajonView({
   const [songSyncBridge, setSongSyncBridge] = useState<SongSyncBridge>({
     mixEnabled: false,
     mixClickEnabled: false,
+    isMediaPlaying: false,
     isBackingPlaying: false,
     playbackRate: 1,
     beatOffsetSec: 0,
@@ -792,7 +793,7 @@ export function VirtualCajonView({
           return;
         }
         e.preventDefault();
-        if (songSyncBridgeRef.current.isBackingPlaying) {
+        if (songSyncBridgeRef.current.isMediaPlaying) {
           songSyncBridgeRef.current.toggleBackingPlay();
         } else {
           handleTogglePlay();

@@ -236,9 +236,11 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
     const containerRef = useRef<HTMLDivElement>(null);
     const playerRef = useRef<YTPlayerInstance | null>(null);
     const readyRef = useRef(false);
+    const pendingPlayRef = useRef(false);
     const loadedVideoIdRef = useRef<string>("");
     const targetVideoRef = useRef({ videoId, initialPositionSec });
     targetVideoRef.current = { videoId, initialPositionSec };
+    const [isPlayerReady, setIsPlayerReady] = useState(false);
     const [playerError, setPlayerError] = useState<string>("");
 
     const latestPropsRef = useRef({
@@ -308,9 +310,15 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
       },
       play() {
         const p = playerRef.current;
-        if (p && readyRef.current) p.playVideo();
+        if (p && readyRef.current) {
+          pendingPlayRef.current = false;
+          p.playVideo();
+        } else {
+          pendingPlayRef.current = true;
+        }
       },
       pause() {
+        pendingPlayRef.current = false;
         const p = playerRef.current;
         if (p && readyRef.current) p.pauseVideo();
       },
@@ -351,6 +359,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
               onReady: (e) => {
                 if (cancelled) return;
                 readyRef.current = true;
+                setIsPlayerReady(true);
                 try {
                   if (loadedVideoIdRef.current !== targetVideoRef.current.videoId) {
                     loadedVideoIdRef.current = targetVideoRef.current.videoId;
@@ -363,17 +372,31 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
                   e.target.setVolume(Math.max(0, Math.min(100, Math.round(latestPropsRef.current.volume))));
                   const dur = e.target.getDuration() || 0;
                   latestPropsRef.current.onTimeUpdate(targetVideoRef.current.initialPositionSec, dur);
+                  if (pendingPlayRef.current) {
+                    pendingPlayRef.current = false;
+                    e.target.playVideo();
+                  }
                 } catch {
                   // Ignore
                 }
               },
               onStateChange: (e) => {
                 if (cancelled) return;
+                const lp = latestPropsRef.current;
+                if (e.data === YT.PlayerState.ENDED && lp.loopEnabled && lp.loopA !== null) {
+                  try {
+                    e.target.seekTo(lp.loopA, true);
+                    e.target.playVideo();
+                    return;
+                  } catch {
+                    // Ignore
+                  }
+                }
                 const playing = e.data === YT.PlayerState.PLAYING;
-                latestPropsRef.current.onPlayStateChange?.(playing);
+                lp.onPlayStateChange?.(playing);
                 if (playing) {
                   try {
-                    e.target.setPlaybackRate(latestPropsRef.current.playbackRate);
+                    e.target.setPlaybackRate(lp.playbackRate);
                   } catch {
                     // Ignore
                   }
@@ -381,7 +404,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
                   try {
                     const t = Math.floor(e.target.getCurrentTime() || 0);
                     if (loadedVideoIdRef.current) {
-                      latestPropsRef.current.onPersistPosition(loadedVideoIdRef.current, t);
+                      lp.onPersistPosition(loadedVideoIdRef.current, t);
                     }
                   } catch {
                     // Ignore
@@ -500,6 +523,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
           startSeconds: Math.max(0, Math.floor(initialPositionSec)),
         });
         p.setPlaybackRate(playbackRate);
+        p.setVolume(Math.max(0, Math.min(100, Math.round(latestPropsRef.current.volume))));
       } catch {
         // Ignore
       }
@@ -530,6 +554,11 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
     return (
       <div className={`relative aspect-video w-full overflow-hidden rounded-xl bg-black ${className ?? ""}`}>
         <div ref={containerRef} className="h-full w-full" />
+        {!isPlayerReady && !playerError ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/80 px-3 text-center text-xs text-white/75">
+            Đang kết nối YouTube...
+          </div>
+        ) : null}
         {playerError ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-6 text-center text-white">
             <p className="max-w-md text-sm font-medium leading-6">{playerError}</p>

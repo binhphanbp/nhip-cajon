@@ -49,7 +49,7 @@ export function RangeSlider({
 
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 my-auto size-4 rounded-full border-2 border-primary bg-surface shadow-sm"
+        className="pointer-events-none absolute inset-y-0 my-auto size-4 rounded-full border-2 border-primary bg-surface shadow-sm transition-shadow peer-focus-visible:ring-4 peer-focus-visible:ring-focus"
         style={{ left: `calc(${pct}% - ${(pct / 100) * 16}px)` }}
       />
     </div>

@@ -213,6 +213,7 @@ export function PracticeStudioView({
   const [songSyncBridge, setSongSyncBridge] = useState<SongSyncBridge>({
     mixEnabled: false,
     mixClickEnabled: false,
+    isMediaPlaying: false,
     isBackingPlaying: false,
     playbackRate: 1,
     beatOffsetSec: 0,
@@ -770,7 +771,7 @@ export function PracticeStudioView({
       if (e.code === "Space") {
         if (e.repeat || isInteractiveFocus) return;
         e.preventDefault();
-        if (songSyncBridgeRef.current.isBackingPlaying) {
+        if (songSyncBridgeRef.current.isMediaPlaying) {
           songSyncBridgeRef.current.toggleBackingPlay();
         } else {
           handleTogglePlay();
@@ -1049,14 +1050,15 @@ export function PracticeStudioView({
 
   const renderDesktopGrid = () => {
     const colCount = displayedSteps.length;
+    const gridTemplateClass =
+      colCount === 16
+        ? "grid-cols-[84px_repeat(16,minmax(0,1fr))] xl:grid-cols-[104px_repeat(16,minmax(0,1fr))]"
+        : "grid-cols-[84px_repeat(12,minmax(0,1fr))] xl:grid-cols-[104px_repeat(12,minmax(0,1fr))]";
     return (
       <div className="hidden md:block">
         {/* Dải tiêu đề bước */}
-        <div
-          className="grid items-center gap-1.5 pb-2"
-          style={{ gridTemplateColumns: `104px repeat(${colCount}, minmax(0, 1fr))` }}
-        >
-          <span className="px-2 text-xs font-medium text-muted">Phách</span>
+        <div className={cn("grid items-center gap-1 pb-2 xl:gap-1.5", gridTemplateClass)}>
+          <span className="px-1.5 text-xs font-medium text-muted xl:px-2">Phách</span>
           {displayedSteps.map((_, idx) => {
             const isBeatStart =
               preset.timeSignature === "6/8" ? idx % 2 === 0 : idx % 4 === 0;
@@ -1104,17 +1106,16 @@ export function PracticeStudioView({
         ).map((row) => (
           <div
             key={row.key}
-            className="grid items-center gap-1.5 py-1"
-            style={{ gridTemplateColumns: `104px repeat(${colCount}, minmax(0, 1fr))` }}
+            className={cn("grid items-center gap-1 py-1 xl:gap-1.5", gridTemplateClass)}
           >
             <button
               type="button"
               onClick={row.onAudition}
               title="Bấm để nghe thử âm này"
-              className="flex min-h-10 cursor-pointer flex-col items-start justify-center rounded-xl px-2 text-left outline-hidden transition-colors hover:bg-item-hover"
+              className="flex min-h-10 cursor-pointer flex-col items-start justify-center rounded-xl px-1.5 text-left outline-hidden transition-colors hover:bg-item-hover xl:px-2"
             >
               <span className="text-xs font-semibold text-foreground">{row.label}</span>
-              <span className="text-xs text-muted">{row.sub}</span>
+              <span className="truncate text-xs text-muted">{row.sub}</span>
             </button>
 
             {displayedSteps.map((cell, idx) => {
@@ -1170,11 +1171,8 @@ export function PracticeStudioView({
 
         {/* Hàng tay Phải / Trái (R / L) */}
         {showSticking ? (
-          <div
-            className="grid items-center gap-1.5 pt-1.5"
-            style={{ gridTemplateColumns: `104px repeat(${colCount}, minmax(0, 1fr))` }}
-          >
-            <span className="px-2 text-xs text-muted">Tay R / L</span>
+          <div className={cn("grid items-center gap-1 pt-1.5 xl:gap-1.5", gridTemplateClass)}>
+            <span className="px-1.5 text-xs text-muted xl:px-2">Tay R / L</span>
             {displayedSteps.map((cell, idx) => {
               const hasHit = cell.bass > 0 || cell.snare > 0 || cell.ghost > 0;
               const isCurrent = currentStep === idx;
