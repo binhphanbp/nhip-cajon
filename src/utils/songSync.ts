@@ -96,9 +96,9 @@ export function getNextAbsoluteStepAtMediaTime(
 ): number {
   const stepDur = getStepDurationInSongSec(bpm, timeSignature);
   const exact = (mediaSec - beatOffsetSec) / stepDur;
-  // Nếu sát mốc bước hiện tại trong vòng 15ms thì cho đánh ngay bước đó (nhất là lúc vừa bấm Khớp phách 1)
+  // Nếu sát mốc bước hiện tại trong vòng 40ms (bù chu kỳ quét 25ms + render) thì cho đánh ngay bước đó, tránh hụt Phách 1
   const nearest = Math.round(exact);
-  if (Math.abs(exact - nearest) * stepDur <= 0.015) {
+  if (Math.abs(exact - nearest) * stepDur <= 0.04) {
     return nearest;
   }
   return Math.ceil(exact);

@@ -62,6 +62,8 @@ export interface SongSyncBridge {
   syncEpoch: number;
   /** Đọc mỏ neo thời gian nhạc đã lọc mượt theo AudioContext */
   getSmoothedAnchor: () => MediaClockAnchor | null;
+  /** Bật / tạm dừng trình phát nhạc bài (dùng cho phím tắt Space khi đang ghép) */
+  toggleBackingPlay: () => void;
 }
 
 type BackingSourceMode = "youtube" | "local" | "guitar";
@@ -80,6 +82,11 @@ interface SongBackingPlayerProps {
   onClearLocalTrack: () => void;
   onUpdateSongUrl: (songId: string, nextUrl: string) => void;
   onUpdateSongBeatOffset: (songId: string, nextOffsetSec: number | undefined) => void;
+  onUpdateSongBpm?: (songId: string, nextBpm: number) => void;
+  mixWithGroove: boolean;
+  onChangeMixWithGroove: (next: boolean) => void;
+  mixClickEnabled: boolean;
+  onChangeMixClickEnabled: (next: boolean) => void;
   onStopStandaloneMetronome: () => void;
   onStartGuitarWithMetronome: () => void;
   onSyncBridgeChange: (bridge: SongSyncBridge) => void;
@@ -102,6 +109,11 @@ export function SongBackingPlayer({
   onClearLocalTrack,
   onUpdateSongUrl,
   onUpdateSongBeatOffset,
+  onUpdateSongBpm,
+  mixWithGroove,
+  onChangeMixWithGroove,
+  mixClickEnabled,
+  onChangeMixClickEnabled,
   onStopStandaloneMetronome,
   onStartGuitarWithMetronome,
   onSyncBridgeChange,
@@ -126,10 +138,6 @@ export function SongBackingPlayer({
     activeLocalTrack ? "local" : "youtube"
   );
   const [videoExpanded, setVideoExpanded] = useState(false);
-
-  // Chế độ Ghép trống mẫu + Nhạc bài (phát cả 2 đồng thời có khóa mốc Phách 1)
-  const [mixWithGroove, setMixWithGroove] = useState(false);
-  const [mixClickEnabled, setMixClickEnabled] = useState(false);
   const [syncEpoch, setSyncEpoch] = useState(0);
 
   // Điều khiển chung cho trình phát YouTube & File MP3
@@ -219,6 +227,8 @@ export function SongBackingPlayer({
     return mediaAnchorRef.current;
   }, [sourceMode, numericSpeed]);
 
+  const toggleBackingPlayRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     const activeMix = mixWithGroove && sourceMode !== "guitar";
     onSyncBridgeChange({
@@ -229,6 +239,7 @@ export function SongBackingPlayer({
       beatOffsetSec: activeBeatOffsetSec,
       syncEpoch,
       getSmoothedAnchor,
+      toggleBackingPlay: () => toggleBackingPlayRef.current(),
     });
   }, [
     mixWithGroove,
@@ -253,6 +264,7 @@ export function SongBackingPlayer({
         beatOffsetSec: 0,
         syncEpoch: 0,
         getSmoothedAnchor: () => null,
+        toggleBackingPlay: () => {},
       });
     };
   }, [onSyncBridgeChange]);
@@ -342,30 +354,28 @@ export function SongBackingPlayer({
   };
 
   const handleToggleMixWithGroove = () => {
-    setMixWithGroove((prev) => {
-      const next = !prev;
-      if (next) {
-        onStopStandaloneMetronome();
-        cajonAudio.ensureContext();
-        // Dịu nhẹ âm lượng nhạc nền lần đầu bật ghép để tiếng Cajon mẫu nghe tách rõ
-        setVolume((v) => (v > 70 ? 64 : v));
-        if (isBackingPlaying) {
-          const observed = readCurrentLiveMediaSec();
-          mediaAnchorRef.current = {
-            mediaSec: observed,
-            audioCtxSec: cajonAudio.getCurrentTime(),
-            playbackRate: numericSpeed,
-          };
-        }
-        bumpSyncEpoch();
-        onNotify?.(
-          "Đã bật Ghép trống mẫu + Nhạc",
-          "Bấm 'Khớp phách 1 (Bùm)' đúng lúc bài vào phách 1 để khóa nhịp khít.",
-          "success"
-        );
+    const next = !mixWithGroove;
+    onChangeMixWithGroove(next);
+    if (next) {
+      onStopStandaloneMetronome();
+      cajonAudio.ensureContext();
+      // Dịu nhẹ âm lượng nhạc nền lần đầu bật ghép để tiếng Cajon mẫu nghe tách rõ
+      setVolume((v) => (v > 70 ? 64 : v));
+      if (isBackingPlaying) {
+        const observed = readCurrentLiveMediaSec();
+        mediaAnchorRef.current = {
+          mediaSec: observed,
+          audioCtxSec: cajonAudio.getCurrentTime(),
+          playbackRate: numericSpeed,
+        };
       }
-      return next;
-    });
+      bumpSyncEpoch();
+      onNotify?.(
+        "Đã bật Ghép trống mẫu + Nhạc",
+        "Bấm 'Khớp phách 1 (Bùm)' đúng lúc bài vào phách 1 để khóa nhịp khít.",
+        "success"
+      );
+    }
   };
 
   const handleCaptureDownbeat = () => {
@@ -448,6 +458,7 @@ export function SongBackingPlayer({
       }
     }
   };
+  toggleBackingPlayRef.current = toggleBackingPlay;
 
   const handleSetLoopA = () => {
     const now = Math.floor(readCurrentLiveMediaSec());
@@ -561,7 +572,7 @@ export function SongBackingPlayer({
             <button
               type="button"
               aria-pressed={mixClickEnabled}
-              onClick={() => setMixClickEnabled((prev) => !prev)}
+              onClick={() => onChangeMixClickEnabled(!mixClickEnabled)}
               className={cn(
                 "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium outline-hidden transition-colors",
                 mixClickEnabled
@@ -644,7 +655,16 @@ export function SongBackingPlayer({
             <span className="rounded-full bg-primary-light px-2.5 py-0.5 text-xs font-medium text-primary">
               Đang tập bài hát
             </span>
-            <span className="text-xs font-medium tabular-nums text-muted">{song.bpm} BPM</span>
+            <span className="text-xs font-medium tabular-nums text-muted">{currentBpm} BPM</span>
+            {onUpdateSongBpm && currentBpm !== song.bpm ? (
+              <button
+                type="button"
+                onClick={() => onUpdateSongBpm(song.id, currentBpm)}
+                className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-border-strong bg-surface px-2 text-xs font-medium text-primary outline-hidden transition-colors hover:bg-primary-light"
+              >
+                Lưu {currentBpm} BPM vào bài
+              </button>
+            ) : null}
             {song.keyNote ? (
               <span className="text-xs text-muted">· Tone {song.keyNote}</span>
             ) : null}

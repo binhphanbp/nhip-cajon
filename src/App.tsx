@@ -191,6 +191,8 @@ export function App() {
 
   const [activeSong, setActiveSong] = useState<StudioContextSong | null>(null);
   const [localBackingTrack, setLocalBackingTrack] = useState<LocalBackingTrack | null>(null);
+  const [songMixWithGroove, setSongMixWithGroove] = useState(false);
+  const [songMixClickEnabled, setSongMixClickEnabled] = useState(false);
   const [takes, setTakes] = useState<RecordedTake[]>([]);
   const [activeSeconds, setActiveSeconds] = useState(0);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -340,6 +342,22 @@ export function App() {
       );
     },
     [setSongs]
+  );
+
+  const handleUpdateSongBpm = useCallback(
+    (songId: string, nextBpm: number) => {
+      const clamped = sanitizeBpm(nextBpm, 88);
+      setSongs((prev) =>
+        prev.map((s) =>
+          s.id === songId
+            ? { ...s, bpm: clamped, updatedAt: new Date().toISOString().slice(0, 10) }
+            : s
+        )
+      );
+      setActiveSong((prev) => (prev && prev.id === songId ? { ...prev, bpm: clamped } : prev));
+      notify("Đã lưu tốc độ BPM mới vào bài hát", `${clamped} BPM`, "success");
+    },
+    [notify, setSongs]
   );
 
   const handlePracticeLesson = (
@@ -553,6 +571,11 @@ export function App() {
               onClearLocalBackingTrack={handleClearLocalBackingTrack}
               onUpdateSongUrl={handleUpdateSongReferenceUrl}
               onUpdateSongBeatOffset={handleUpdateSongBeatOffset}
+              onUpdateSongBpm={handleUpdateSongBpm}
+              songMixWithGroove={songMixWithGroove}
+              onChangeSongMixWithGroove={setSongMixWithGroove}
+              songMixClickEnabled={songMixClickEnabled}
+              onChangeSongMixClickEnabled={setSongMixClickEnabled}
               activeSeconds={activeSeconds}
               onTickSecond={() => setActiveSeconds((s) => s + 1)}
               onResetSeconds={() => setActiveSeconds(0)}
@@ -587,6 +610,11 @@ export function App() {
               onClearLocalBackingTrack={handleClearLocalBackingTrack}
               onUpdateSongUrl={handleUpdateSongReferenceUrl}
               onUpdateSongBeatOffset={handleUpdateSongBeatOffset}
+              onUpdateSongBpm={handleUpdateSongBpm}
+              songMixWithGroove={songMixWithGroove}
+              onChangeSongMixWithGroove={setSongMixWithGroove}
+              songMixClickEnabled={songMixClickEnabled}
+              onChangeSongMixClickEnabled={setSongMixClickEnabled}
               onOpenStudio={() => navigateTab("studio")}
               onNotify={notify}
               activeSeconds={activeSeconds}
@@ -657,26 +685,34 @@ export function App() {
               }}
               onUpdateSong={(id, patch) => {
                 setSongs((prev) =>
-                  prev.map((s) =>
-                    s.id === id
-                      ? { ...s, ...patch, updatedAt: new Date().toISOString().slice(0, 10) }
-                      : s
-                  )
+                  prev.map((s) => {
+                    if (s.id !== id) return s;
+                    const urlChanged =
+                      patch.referenceUrl !== undefined && patch.referenceUrl !== s.referenceUrl;
+                    return {
+                      ...s,
+                      ...patch,
+                      beatOffsetSec: urlChanged ? undefined : s.beatOffsetSec,
+                      updatedAt: new Date().toISOString().slice(0, 10),
+                    };
+                  })
                 );
-                setActiveSong((prev) =>
-                  prev && prev.id === id
-                    ? {
-                        ...prev,
-                        title: patch.title ?? prev.title,
-                        artist: patch.artist ?? prev.artist,
-                        grooveId: patch.grooveId ?? prev.grooveId,
-                        bpm: patch.bpm ?? prev.bpm,
-                        keyNote: patch.keyNote ?? prev.keyNote,
-                        structureNote: patch.structureNote ?? prev.structureNote,
-                        referenceUrl: patch.referenceUrl ?? prev.referenceUrl,
-                      }
-                    : prev
-                );
+                setActiveSong((prev) => {
+                  if (!prev || prev.id !== id) return prev;
+                  const urlChanged =
+                    patch.referenceUrl !== undefined && patch.referenceUrl !== prev.referenceUrl;
+                  return {
+                    ...prev,
+                    title: patch.title ?? prev.title,
+                    artist: patch.artist ?? prev.artist,
+                    grooveId: patch.grooveId ?? prev.grooveId,
+                    bpm: patch.bpm ?? prev.bpm,
+                    keyNote: patch.keyNote ?? prev.keyNote,
+                    structureNote: patch.structureNote ?? prev.structureNote,
+                    referenceUrl: patch.referenceUrl ?? prev.referenceUrl,
+                    beatOffsetSec: urlChanged ? undefined : prev.beatOffsetSec,
+                  };
+                });
                 notify("Đã cập nhật bài hát", undefined, "success");
               }}
               onDeleteSong={(id) => {

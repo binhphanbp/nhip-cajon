@@ -62,6 +62,11 @@ interface PracticeStudioViewProps {
   onClearLocalBackingTrack: () => void;
   onUpdateSongUrl: (songId: string, nextUrl: string) => void;
   onUpdateSongBeatOffset: (songId: string, nextOffsetSec: number | undefined) => void;
+  onUpdateSongBpm: (songId: string, nextBpm: number) => void;
+  songMixWithGroove: boolean;
+  onChangeSongMixWithGroove: (next: boolean) => void;
+  songMixClickEnabled: boolean;
+  onChangeSongMixClickEnabled: (next: boolean) => void;
   activeSeconds: number;
   onTickSecond: () => void;
   onResetSeconds: () => void;
@@ -123,6 +128,11 @@ export function PracticeStudioView({
   onClearLocalBackingTrack,
   onUpdateSongUrl,
   onUpdateSongBeatOffset,
+  onUpdateSongBpm,
+  songMixWithGroove,
+  onChangeSongMixWithGroove,
+  songMixClickEnabled,
+  onChangeSongMixClickEnabled,
   activeSeconds,
   onTickSecond,
   onResetSeconds,
@@ -208,6 +218,7 @@ export function PracticeStudioView({
     beatOffsetSec: 0,
     syncEpoch: 0,
     getSmoothedAnchor: () => null,
+    toggleBackingPlay: () => {},
   });
   const songSyncBridgeRef = useRef(songSyncBridge);
   songSyncBridgeRef.current = songSyncBridge;
@@ -759,7 +770,11 @@ export function PracticeStudioView({
       if (e.code === "Space") {
         if (e.repeat || isInteractiveFocus) return;
         e.preventDefault();
-        handleTogglePlay();
+        if (songSyncBridgeRef.current.isBackingPlaying) {
+          songSyncBridgeRef.current.toggleBackingPlay();
+        } else {
+          handleTogglePlay();
+        }
       } else if (e.key.toLowerCase() === "t") {
         if (e.repeat) return;
         e.preventDefault();
@@ -1363,6 +1378,11 @@ export function PracticeStudioView({
           onClearLocalTrack={onClearLocalBackingTrack}
           onUpdateSongUrl={onUpdateSongUrl}
           onUpdateSongBeatOffset={onUpdateSongBeatOffset}
+          onUpdateSongBpm={onUpdateSongBpm}
+          mixWithGroove={songMixWithGroove}
+          onChangeMixWithGroove={onChangeSongMixWithGroove}
+          mixClickEnabled={songMixClickEnabled}
+          onChangeMixClickEnabled={onChangeSongMixClickEnabled}
           onStopStandaloneMetronome={stopPlayback}
           onStartGuitarWithMetronome={handleStartGuitarWithMetronome}
           onSyncBridgeChange={setSongSyncBridge}

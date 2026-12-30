@@ -65,6 +65,11 @@ interface VirtualCajonViewProps {
   onClearLocalBackingTrack: () => void;
   onUpdateSongUrl: (songId: string, nextUrl: string) => void;
   onUpdateSongBeatOffset: (songId: string, nextOffsetSec: number | undefined) => void;
+  onUpdateSongBpm: (songId: string, nextBpm: number) => void;
+  songMixWithGroove: boolean;
+  onChangeSongMixWithGroove: (next: boolean) => void;
+  songMixClickEnabled: boolean;
+  onChangeSongMixClickEnabled: (next: boolean) => void;
   onOpenStudio?: () => void;
   onNotify?: (message: string, detail?: string, tone?: "success" | "info") => void;
   activeSeconds: number;
@@ -151,6 +156,11 @@ export function VirtualCajonView({
   onClearLocalBackingTrack,
   onUpdateSongUrl,
   onUpdateSongBeatOffset,
+  onUpdateSongBpm,
+  songMixWithGroove,
+  onChangeSongMixWithGroove,
+  songMixClickEnabled,
+  onChangeSongMixClickEnabled,
   onOpenStudio,
   onNotify,
   activeSeconds,
@@ -199,6 +209,7 @@ export function VirtualCajonView({
     beatOffsetSec: 0,
     syncEpoch: 0,
     getSmoothedAnchor: () => null,
+    toggleBackingPlay: () => {},
   });
   const songSyncBridgeRef = useRef(songSyncBridge);
   songSyncBridgeRef.current = songSyncBridge;
@@ -490,6 +501,15 @@ export function VirtualCajonView({
     };
   }, [stopAccompaniment]);
 
+  // Khi bật Ghép trống mẫu + Nhạc trên Trống ảo, tự bật tiếng trống mẫu tham khảo 1 lần (vẫn cho phép tắt tay bất cứ lúc nào)
+  const prevMixRef = useRef(false);
+  useEffect(() => {
+    if (songMixWithGroove && !prevMixRef.current) {
+      setSampleGuideEnabled(true);
+    }
+    prevMixRef.current = songMixWithGroove;
+  }, [songMixWithGroove]);
+
   // Bộ lập lịch khóa pha theo nhạc bài (khi bật Ghép trống mẫu + Nhạc trên Trống Coro ảo)
   useEffect(() => {
     if (!isSongMixActive) return;
@@ -562,8 +582,8 @@ export function VirtualCajonView({
           cajonAudio.triggerClick(triggerAt, isAccent, 0.72);
         }
 
-        // Trong chế độ Ghép trống mẫu + Nhạc, phát trống mẫu tham khảo rõ ràng để người học nghe & đánh theo
-        if (cell) {
+        // Tôn trọng công tắc 'Tiếng trống mẫu tham khảo' để người học có thể bật nghe ghép hoặc tắt chỉ xem đèn sáng + chấm nhịp ±ms
+        if (st.sampleGuideEnabled && cell) {
           const guideVol = (st.padVolume / 100) * 0.65;
           if (cell.bass > 0) cajonAudio.triggerBass(triggerAt, cell.bass === 2 ? 0.96 : 0.76, guideVol);
           if (cell.snare > 0) {
@@ -772,7 +792,11 @@ export function VirtualCajonView({
           return;
         }
         e.preventDefault();
-        handleTogglePlay();
+        if (songSyncBridgeRef.current.isBackingPlaying) {
+          songSyncBridgeRef.current.toggleBackingPlay();
+        } else {
+          handleTogglePlay();
+        }
         return;
       }
 
@@ -851,6 +875,11 @@ export function VirtualCajonView({
           onClearLocalTrack={onClearLocalBackingTrack}
           onUpdateSongUrl={onUpdateSongUrl}
           onUpdateSongBeatOffset={onUpdateSongBeatOffset}
+          onUpdateSongBpm={onUpdateSongBpm}
+          mixWithGroove={songMixWithGroove}
+          onChangeMixWithGroove={onChangeSongMixWithGroove}
+          mixClickEnabled={songMixClickEnabled}
+          onChangeMixClickEnabled={onChangeSongMixClickEnabled}
           onStopStandaloneMetronome={stopAccompaniment}
           onStartGuitarWithMetronome={handleStartGuitarWithMetronome}
           onSyncBridgeChange={setSongSyncBridge}

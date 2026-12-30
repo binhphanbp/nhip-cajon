@@ -182,8 +182,9 @@ test("SongSync phase-lock engine: khóa mốc phách 1, co giãn theo tốc đ�
   const stepDur = getStepDurationInSongSec(92, "4/4");
   assert.ok(Math.abs(stepDur - 60 / 368) < 1e-6);
 
-  // Vừa bấm Khớp phách 1 tại giây 16.40 -> bước kế tiếp phải là đúng bước 0 (Bùm phách 1)
-  const stepAtAnchor = getNextAbsoluteStepAtMediaTime(16.405, 16.4, 92, "4/4");
+  // Vừa bấm Khớp phách 1 tại giây 16.40 (kể cả sau độ trễ tick 28ms) -> bước kế tiếp vẫn khớp đúng bước 0 (Bùm phách 1)
+  assert.equal(getNextAbsoluteStepAtMediaTime(16.405, 16.4, 92, "4/4"), 0);
+  const stepAtAnchor = getNextAbsoluteStepAtMediaTime(16.428, 16.4, 92, "4/4");
   assert.equal(stepAtAnchor, 0);
   const pos0 = getSongGridPositionForStep(stepAtAnchor, 16.4, 92, "4/4", 16);
   assert.equal(pos0.stepInBar, 0);
