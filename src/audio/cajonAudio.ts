@@ -138,11 +138,10 @@ interface ActiveChokeVoice {
 
 function getBaseUrl(): string {
   try {
-    const meta = import.meta as unknown as { env?: { BASE_URL?: string } };
-    const base = meta?.env?.BASE_URL ?? "/";
+    const base = import.meta.env.BASE_URL || "./";
     return base.endsWith("/") ? base : `${base}/`;
   } catch {
-    return "/";
+    return "./";
   }
 }
 
