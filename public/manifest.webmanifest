@@ -1,0 +1,17 @@
+{
+  "name": "Nhịp Cajon - Phòng tập & Ôn điệu Coro Cajon",
+  "short_name": "Nhịp Cajon",
+  "description": "Web app tự ôn điệu trống Cajon theo nền tảng Coro Cajon, luyện giữ nhịp, Trống Coro ảo và Bài giảng cá nhân.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f4f6",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
