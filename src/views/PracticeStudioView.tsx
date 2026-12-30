@@ -4,7 +4,6 @@ import {
   Check,
   Download,
   Eraser,
-  ExternalLink,
   Hand as HandIcon,
   Mic,
   Minus,
@@ -16,10 +15,10 @@ import {
   Timer,
   Trash2,
   Volume2,
-  X,
 } from "lucide-react";
 import { cajonAudio } from "../audio/cajonAudio";
 import { GROOVE_PRESETS } from "../data/grooves";
+import { getGuitarProgression } from "../utils/chords";
 import { formatStepsNotation } from "../utils/text";
 import type {
   GroovePreset,
@@ -30,6 +29,7 @@ import type {
   StudioContextSong,
   TimeSignature,
 } from "../types/cajon";
+import { SongBackingPlayer, type LocalBackingTrack } from "../components/SongBackingPlayer";
 import { Button, IconButton, cn } from "../components/ui/Button";
 import { SelectField } from "../components/ui/SelectField";
 import { SegmentedControl } from "../components/ui/SegmentedControl";
@@ -47,6 +47,10 @@ interface PracticeStudioViewProps {
   onChangeNotationMode: (mode: NotationMode) => void;
   activeSong: StudioContextSong | null;
   onDismissSong: () => void;
+  localBackingTrack: LocalBackingTrack | null;
+  onSelectLocalBackingTrack: (songId: string, file: File) => void;
+  onClearLocalBackingTrack: () => void;
+  onUpdateSongUrl: (songId: string, nextUrl: string) => void;
   activeSeconds: number;
   onTickSecond: () => void;
   onResetSeconds: () => void;
@@ -103,6 +107,10 @@ export function PracticeStudioView({
   onChangeNotationMode,
   activeSong,
   onDismissSong,
+  localBackingTrack,
+  onSelectLocalBackingTrack,
+  onClearLocalBackingTrack,
+  onUpdateSongUrl,
   activeSeconds,
   onTickSecond,
   onResetSeconds,
@@ -235,6 +243,7 @@ export function PracticeStudioView({
     hiHatEnabled,
     clickEnabled,
     guitarEnabled,
+    songKeyNote: activeSong?.keyNote,
     cajonVolume,
     clickVolume,
     gapClickEnabled,
@@ -255,6 +264,7 @@ export function PracticeStudioView({
     hiHatEnabled,
     clickEnabled,
     guitarEnabled,
+    songKeyNote: activeSong?.keyNote,
     cajonVolume,
     clickVolume,
     gapClickEnabled,
@@ -418,7 +428,8 @@ export function PracticeStudioView({
             stepIdx,
             ts,
             state.preset.chordFeel,
-            0.52
+            0.52,
+            state.songKeyNote
           );
         }
 
@@ -514,6 +525,19 @@ export function PracticeStudioView({
     if (isPlaying) stopPlayback();
     else startPlayback();
   }, [isPlaying, startPlayback, stopPlayback]);
+
+  const handleStartGuitarWithMetronome = useCallback(() => {
+    setGuitarEnabled(true);
+    schedulerStateRef.current.guitarEnabled = true;
+    if (!isPlaying) {
+      startPlayback();
+    }
+  }, [isPlaying, startPlayback]);
+
+  const guitarProgression = useMemo(
+    () => getGuitarProgression(activeSong?.keyNote, preset.chordFeel),
+    [activeSong?.keyNote, preset.chordFeel]
+  );
 
   const handleTapTempo = useCallback(() => {
     const now = performance.now();
@@ -1153,48 +1177,24 @@ export function PracticeStudioView({
 
   return (
     <div className="space-y-4">
-      {/* Banner ngữ cảnh nếu đang tập theo 1 bài hát cụ thể */}
+      {/* Trình phát nhạc nền tích hợp khi đang tập theo 1 bài hát cụ thể */}
       {activeSong ? (
-        <section className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-primary-light px-2.5 py-0.5 text-xs font-medium text-primary">
-                Đang tập bài hát
-              </span>
-              <span className="text-xs tabular-nums text-muted">
-                {activeSong.bpm} BPM
-              </span>
-            </div>
-            <h2 className="mt-1.5 text-base font-semibold text-foreground">
-              {activeSong.title} <span className="font-normal text-muted">· {activeSong.artist}</span>
-            </h2>
-            {activeSong.structureNote ? (
-              <p className="mt-1 text-sm text-pretty text-muted">{activeSong.structureNote}</p>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-center">
-            {activeSong.referenceUrl && /^https?:\/\//i.test(activeSong.referenceUrl) ? (
-              <a
-                href={activeSong.referenceUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-sm font-medium text-foreground outline-hidden transition-colors hover:bg-button-hover"
-              >
-                <ExternalLink className="size-4" aria-hidden="true" />
-                Mở nhạc mẫu
-              </a>
-            ) : null}
-            <button
-              type="button"
-              onClick={onDismissSong}
-              aria-label="Thoát chế độ tập bài hát"
-              className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted outline-hidden transition-colors hover:bg-foreground/5 hover:text-foreground"
-            >
-              <X className="size-4" aria-hidden="true" />
-              Đóng bài hát
-            </button>
-          </div>
-        </section>
+        <SongBackingPlayer
+          song={activeSong}
+          grooveFeel={preset.chordFeel}
+          currentBpm={bpm}
+          isMetronomePlaying={isPlaying}
+          guitarEnabled={guitarEnabled}
+          localTrack={localBackingTrack}
+          onSelectLocalTrack={onSelectLocalBackingTrack}
+          onClearLocalTrack={onClearLocalBackingTrack}
+          onUpdateSongUrl={onUpdateSongUrl}
+          onStopMetronome={stopPlayback}
+          onStartGuitarWithMetronome={handleStartGuitarWithMetronome}
+          onDismissSong={onDismissSong}
+          onOpenVirtualCajon={onOpenVirtualCajon}
+          onNotify={onNotify}
+        />
       ) : null}
 
       {/* Khối 1: Bộ điều khiển Phát, BPM, Tap Tempo & Chọn Điệu */}
@@ -1576,7 +1576,7 @@ export function PracticeStudioView({
                   Nhạc đệm Guitar Acoustic mẫu
                 </p>
                 <p className="mt-0.5 text-xs text-pretty text-muted">
-                  Giả lập vòng hợp âm C – G – Am – F khớp điệu để tập ăn ý với ban nhạc.
+                  Vòng hợp âm {guitarProgression.displayKey} ({guitarProgression.chordNames.join(" – ")}) khớp điệu để tập ăn ý với ban nhạc.
                 </p>
               </div>
               <SwitchControl

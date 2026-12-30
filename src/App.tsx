@@ -32,6 +32,7 @@ import { cn } from "./components/ui/Button";
 import { ProductBrand, ProductMark } from "./components/ui/ProductBrand";
 import { ScrollbarAutohide } from "./components/ui/ScrollbarAutohide";
 import { ToastBanner, type ToastState } from "./components/ui/ToastBanner";
+import type { LocalBackingTrack } from "./components/SongBackingPlayer";
 import { GrooveLibraryView } from "./views/GrooveLibraryView";
 import { LessonsView } from "./views/LessonsView";
 import { PracticeStudioView } from "./views/PracticeStudioView";
@@ -189,9 +190,28 @@ export function App() {
   );
 
   const [activeSong, setActiveSong] = useState<StudioContextSong | null>(null);
+  const [localBackingTrack, setLocalBackingTrack] = useState<LocalBackingTrack | null>(null);
   const [takes, setTakes] = useState<RecordedTake[]>([]);
   const [activeSeconds, setActiveSeconds] = useState(0);
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  // Tự bổ sung link YouTube mẫu đã kiểm duyệt cho 12 bài mặc định nếu người dùng cũ đang lưu link trống
+  useEffect(() => {
+    const defaultUrlById = new Map(
+      DEFAULT_SONGS.filter((s) => s.referenceUrl).map((s) => [s.id, s.referenceUrl])
+    );
+    setSongs((prev) => {
+      let changed = false;
+      const next = prev.map((song) => {
+        if (!song.referenceUrl && defaultUrlById.has(song.id)) {
+          changed = true;
+          return { ...song, referenceUrl: defaultUrlById.get(song.id)! };
+        }
+        return song;
+      });
+      return changed ? next : prev;
+    });
+  }, [setSongs]);
 
   // Tải trước 27 mẫu thu âm studio thật (Kick, Snare, Hi-Hat Acoustic) để phát tức thì 0ms
   useEffect(() => {
@@ -199,12 +219,15 @@ export function App() {
   }, []);
   const toastSeqRef = useRef(0);
 
-  // Giải phóng blob URL của các bản thu âm khi đóng tab trình duyệt
+  // Giải phóng blob URL của các bản thu âm & file nhạc nền khi đóng tab trình duyệt
   const takesRef = useRef<RecordedTake[]>([]);
   takesRef.current = takes;
+  const localTrackRef = useRef<LocalBackingTrack | null>(null);
+  localTrackRef.current = localBackingTrack;
   useEffect(() => {
     return () => {
       takesRef.current.forEach((t) => URL.revokeObjectURL(t.url));
+      if (localTrackRef.current) URL.revokeObjectURL(localTrackRef.current.url);
     };
   }, []);
 
@@ -241,13 +264,53 @@ export function App() {
       id: song.id,
       title: song.title,
       artist: song.artist,
+      grooveId: song.grooveId,
       bpm: song.bpm,
+      keyNote: song.keyNote,
       structureNote: song.structureNote,
       referenceUrl: song.referenceUrl,
     });
     navigateTab("studio");
-    notify("Đã nạp cấu hình bài hát", `${song.title} · ${song.bpm} BPM`, "success");
+    notify("Đã nạp cấu hình & nhạc bài hát", `${song.title} · ${song.bpm} BPM`, "success");
   };
+
+  const handleSelectLocalBackingTrack = useCallback(
+    (songId: string, file: File) => {
+      const nextUrl = URL.createObjectURL(file);
+      setLocalBackingTrack((prev) => {
+        if (prev) URL.revokeObjectURL(prev.url);
+        return { songId, fileName: file.name, url: nextUrl };
+      });
+      notify("Đã nạp file nhạc nền từ máy", file.name, "success");
+    },
+    [notify]
+  );
+
+  const handleClearLocalBackingTrack = useCallback(() => {
+    setLocalBackingTrack((prev) => {
+      if (prev) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+  }, []);
+
+  const handleUpdateSongReferenceUrl = useCallback(
+    (songId: string, nextUrl: string) => {
+      setSongs((prev) =>
+        prev.map((s) =>
+          s.id === songId
+            ? { ...s, referenceUrl: nextUrl, updatedAt: new Date().toISOString().slice(0, 10) }
+            : s
+        )
+      );
+      setActiveSong((prev) => (prev && prev.id === songId ? { ...prev, referenceUrl: nextUrl } : prev));
+      notify(
+        nextUrl ? "Đã lưu link nhạc nền cho bài hát" : "Đã gỡ link nhạc nền",
+        undefined,
+        "success"
+      );
+    },
+    [notify, setSongs]
+  );
 
   const handlePracticeLesson = (
     grooveId: string,
@@ -455,6 +518,10 @@ export function App() {
               onChangeNotationMode={setNotationMode}
               activeSong={activeSong}
               onDismissSong={() => setActiveSong(null)}
+              localBackingTrack={localBackingTrack}
+              onSelectLocalBackingTrack={handleSelectLocalBackingTrack}
+              onClearLocalBackingTrack={handleClearLocalBackingTrack}
+              onUpdateSongUrl={handleUpdateSongReferenceUrl}
               activeSeconds={activeSeconds}
               onTickSecond={() => setActiveSeconds((s) => s + 1)}
               onResetSeconds={() => setActiveSeconds(0)}
@@ -482,6 +549,14 @@ export function App() {
               activeTier={activeTier}
               onChangeTier={setActiveTier}
               notationMode={notationMode}
+              activeSong={activeSong}
+              onDismissSong={() => setActiveSong(null)}
+              localBackingTrack={localBackingTrack}
+              onSelectLocalBackingTrack={handleSelectLocalBackingTrack}
+              onClearLocalBackingTrack={handleClearLocalBackingTrack}
+              onUpdateSongUrl={handleUpdateSongReferenceUrl}
+              onOpenStudio={() => navigateTab("studio")}
+              onNotify={notify}
               activeSeconds={activeSeconds}
               onTickSecond={() => setActiveSeconds((s) => s + 1)}
               onResetSeconds={() => setActiveSeconds(0)}
@@ -562,7 +637,9 @@ export function App() {
                         ...prev,
                         title: patch.title ?? prev.title,
                         artist: patch.artist ?? prev.artist,
+                        grooveId: patch.grooveId ?? prev.grooveId,
                         bpm: patch.bpm ?? prev.bpm,
+                        keyNote: patch.keyNote ?? prev.keyNote,
                         structureNote: patch.structureNote ?? prev.structureNote,
                         referenceUrl: patch.referenceUrl ?? prev.referenceUrl,
                       }

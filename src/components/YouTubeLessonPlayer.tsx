@@ -10,6 +10,7 @@ interface YTPlayerInstance {
   getCurrentTime: () => number;
   getDuration: () => number;
   setPlaybackRate: (rate: number) => void;
+  setVolume: (volume: number) => void;
   getPlayerState: () => number;
   getPlaylist: () => string[] | null;
   mute: () => void;
@@ -194,6 +195,7 @@ export async function extractYouTubePlaylistVideoIds(playlistId: string): Promis
 export interface YouTubePlayerHandle {
   seekTo: (seconds: number, playAfter?: boolean) => void;
   setPlaybackRate: (rate: number) => void;
+  setVolume: (volume: number) => void;
   getCurrentTime: () => number;
   getDuration: () => number;
   play: () => void;
@@ -204,12 +206,14 @@ interface YouTubeLessonPlayerProps {
   videoId: string;
   initialPositionSec: number;
   playbackRate: number;
+  volume?: number;
   loopA: number | null;
   loopB: number | null;
   loopEnabled: boolean;
   onTimeUpdate: (currentSec: number, durationSec: number) => void;
   onPersistPosition: (videoId: string, currentSec: number) => void;
   onPlayStateChange?: (isPlaying: boolean) => void;
+  className?: string;
 }
 
 export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLessonPlayerProps>(
@@ -218,12 +222,14 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
       videoId,
       initialPositionSec,
       playbackRate,
+      volume = 100,
       loopA,
       loopB,
       loopEnabled,
       onTimeUpdate,
       onPersistPosition,
       onPlayStateChange,
+      className,
     },
     ref
   ) {
@@ -237,6 +243,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
 
     const latestPropsRef = useRef({
       playbackRate,
+      volume,
       loopA,
       loopB,
       loopEnabled,
@@ -246,6 +253,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
     });
     latestPropsRef.current = {
       playbackRate,
+      volume,
       loopA,
       loopB,
       loopEnabled,
@@ -269,6 +277,15 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
           p.setPlaybackRate(rate);
         } catch {
           // Ignore unsupported rate
+        }
+      },
+      setVolume(nextVol: number) {
+        const p = playerRef.current;
+        if (!p || !readyRef.current) return;
+        try {
+          p.setVolume(Math.max(0, Math.min(100, Math.round(nextVol))));
+        } catch {
+          // Ignore
         }
       },
       getCurrentTime() {
@@ -343,6 +360,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
                     });
                   }
                   e.target.setPlaybackRate(latestPropsRef.current.playbackRate);
+                  e.target.setVolume(Math.max(0, Math.min(100, Math.round(latestPropsRef.current.volume))));
                   const dur = e.target.getDuration() || 0;
                   latestPropsRef.current.onTimeUpdate(targetVideoRef.current.initialPositionSec, dur);
                 } catch {
@@ -498,8 +516,19 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
       }
     }, [playbackRate]);
 
+    // Đồng bộ âm lượng tức thì
+    useEffect(() => {
+      const p = playerRef.current;
+      if (!p || !readyRef.current) return;
+      try {
+        p.setVolume(Math.max(0, Math.min(100, Math.round(volume))));
+      } catch {
+        // Ignore
+      }
+    }, [volume]);
+
     return (
-      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black">
+      <div className={`relative aspect-video w-full overflow-hidden rounded-xl bg-black ${className ?? ""}`}>
         <div ref={containerRef} className="h-full w-full" />
         {playerError ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-6 text-center text-white">

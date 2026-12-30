@@ -12,8 +12,10 @@ import type {
   GroovePreset,
   GrooveTierKey,
   NotationMode,
+  StudioContextSong,
   TimeSignature,
 } from "../types/cajon";
+import { getGuitarProgression } from "../utils/chords";
 import { formatStepCellToken } from "../utils/text";
 import {
   evaluateHitTiming,
@@ -29,6 +31,7 @@ import {
   type CoroWoodSeries,
   type DrumImpact,
 } from "../components/CoroCajonDrum";
+import { SongBackingPlayer, type LocalBackingTrack } from "../components/SongBackingPlayer";
 import { Button, cn } from "../components/ui/Button";
 import { RangeSlider } from "../components/ui/RangeSlider";
 import { SegmentedControl } from "../components/ui/SegmentedControl";
@@ -45,6 +48,14 @@ interface VirtualCajonViewProps {
   activeTier: GrooveTierKey;
   onChangeTier: (tier: GrooveTierKey) => void;
   notationMode: NotationMode;
+  activeSong: StudioContextSong | null;
+  onDismissSong: () => void;
+  localBackingTrack: LocalBackingTrack | null;
+  onSelectLocalBackingTrack: (songId: string, file: File) => void;
+  onClearLocalBackingTrack: () => void;
+  onUpdateSongUrl: (songId: string, nextUrl: string) => void;
+  onOpenStudio?: () => void;
+  onNotify?: (message: string, detail?: string, tone?: "success" | "info") => void;
   activeSeconds: number;
   onTickSecond: () => void;
   onResetSeconds: () => void;
@@ -122,6 +133,14 @@ export function VirtualCajonView({
   activeTier,
   onChangeTier,
   notationMode,
+  activeSong,
+  onDismissSong,
+  localBackingTrack,
+  onSelectLocalBackingTrack,
+  onClearLocalBackingTrack,
+  onUpdateSongUrl,
+  onOpenStudio,
+  onNotify,
   activeSeconds,
   onTickSecond,
   onResetSeconds,
@@ -204,6 +223,7 @@ export function VirtualCajonView({
     hiHatGrooveEnabled,
     sampleGuideEnabled,
     guitarEnabled,
+    songKeyNote: activeSong?.keyNote,
     padVolume,
     heelMuted,
     dynamicLevel,
@@ -218,6 +238,7 @@ export function VirtualCajonView({
     hiHatGrooveEnabled,
     sampleGuideEnabled,
     guitarEnabled,
+    songKeyNote: activeSong?.keyNote,
     padVolume,
     heelMuted,
     dynamicLevel,
@@ -361,7 +382,15 @@ export function VirtualCajonView({
         }
 
         if (st.guitarEnabled) {
-          cajonAudio.triggerGuitarChord(time, barIdx, stepIdx, ts, st.preset.chordFeel, 0.5);
+          cajonAudio.triggerGuitarChord(
+            time,
+            barIdx,
+            stepIdx,
+            ts,
+            st.preset.chordFeel,
+            0.5,
+            st.songKeyNote
+          );
         }
 
         if (cell && (cell.bass > 0 || cell.snare > 0 || cell.ghost > 0)) {
@@ -444,6 +473,19 @@ export function VirtualCajonView({
     if (isPlaying) stopAccompaniment();
     else startAccompaniment();
   }, [isPlaying, startAccompaniment, stopAccompaniment]);
+
+  const handleStartGuitarWithMetronome = useCallback(() => {
+    setGuitarEnabled(true);
+    stateRef.current.guitarEnabled = true;
+    if (!isPlaying) {
+      startAccompaniment();
+    }
+  }, [isPlaying, startAccompaniment]);
+
+  const guitarProgression = useMemo(
+    () => getGuitarProgression(activeSong?.keyNote, preset.chordFeel),
+    [activeSong?.keyNote, preset.chordFeel]
+  );
 
   const strikeZone = useCallback(
     (
@@ -617,6 +659,26 @@ export function VirtualCajonView({
 
   return (
     <div className="space-y-4">
+      {/* Trình phát nhạc nền bài hát khi chuyển sang tập trên Trống Coro ảo */}
+      {activeSong ? (
+        <SongBackingPlayer
+          song={activeSong}
+          grooveFeel={preset.chordFeel}
+          currentBpm={bpm}
+          isMetronomePlaying={isPlaying}
+          guitarEnabled={guitarEnabled}
+          localTrack={localBackingTrack}
+          onSelectLocalTrack={onSelectLocalBackingTrack}
+          onClearLocalTrack={onClearLocalBackingTrack}
+          onUpdateSongUrl={onUpdateSongUrl}
+          onStopMetronome={stopAccompaniment}
+          onStartGuitarWithMetronome={handleStartGuitarWithMetronome}
+          onDismissSong={onDismissSong}
+          onOpenStudio={onOpenStudio}
+          onNotify={onNotify}
+        />
+      ) : null}
+
       {/* Khối 1: Chọn điệu luyện tập, tốc độ BPM & dải khuôn nhịp trực tiếp */}
       <section className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
@@ -1111,7 +1173,7 @@ export function VirtualCajonView({
                     Nhạc đệm Guitar Acoustic
                   </p>
                   <p className="mt-0.5 text-xs text-pretty text-muted">
-                    Vòng hợp âm C – G – Am – F khớp điệu để tập cảm giác đi band.
+                    Vòng hợp âm {guitarProgression.displayKey} ({guitarProgression.chordNames.join(" – ")}) khớp điệu để tập cảm giác đi band.
                   </p>
                 </div>
                 <SwitchControl

@@ -98,7 +98,9 @@ export interface StudioContextSong {
   id: string;
   title: string;
   artist: string;
+  grooveId?: string;
   bpm: number;
+  keyNote?: string;
   structureNote: string;
   referenceUrl: string;
 }

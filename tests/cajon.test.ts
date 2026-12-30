@@ -30,6 +30,7 @@ import {
   normalizeAndValidateUrl,
   normalizeVietnamese,
 } from "../src/utils/text.ts";
+import { getGuitarProgression, parseSongKey } from "../src/utils/chords.ts";
 import {
   computeSpatialVelocity,
   evaluateHitTiming,
@@ -130,6 +131,40 @@ test("DEFAULT_SONGS: toàn bộ bài hát mẫu liên kết đúng grooveId, BPM
     assert.ok(validGrooveIds.has(song.grooveId), `Song ${song.title} dùng grooveId không tồn tại: ${song.grooveId}`);
     assert.ok(song.bpm >= 40 && song.bpm <= 180, `Song ${song.title} BPM ngoài [40,180]: ${song.bpm}`);
     assert.ok(["learning", "okay", "band-ready"].includes(song.status));
+    const parsedUrl = parseVideoUrl(song.referenceUrl);
+    assert.equal(
+      parsedUrl.ok && !("playlistOnly" in parsedUrl) && parsedUrl.source === "youtube",
+      true,
+      `Song ${song.title} cần link YouTube nhúng hợp lệ, hiện có: ${song.referenceUrl}`
+    );
+  }
+});
+
+test("Guitar chords & key parser: nhận diện giọng tiếng Việt/quốc tế và sinh đúng vòng hợp âm sát thể loại", () => {
+  assert.equal(parseSongKey("C trưởng").displayLabel, "C trưởng");
+  assert.equal(parseSongKey("D thứ").displayLabel, "D thứ");
+  assert.equal(parseSongKey("C# thứ").displayLabel, "C# thứ");
+  assert.equal(parseSongKey("Am").displayLabel, "A thứ");
+  assert.equal(parseSongKey("").displayLabel, "C trưởng");
+
+  const popC = getGuitarProgression("C trưởng", "pop");
+  assert.deepEqual(popC.chordNames, ["C", "G", "Am", "F"]);
+  assert.equal(popC.bars.length, 4);
+
+  const balladG = getGuitarProgression("G trưởng", "ballad");
+  assert.deepEqual(balladG.chordNames, ["G", "D", "Em", "C"]);
+
+  const boleroDm = getGuitarProgression("D thứ", "bolero");
+  assert.deepEqual(boleroDm.chordNames, ["Dm", "Gm", "A7", "Dm"]);
+
+  const slowRockEm = getGuitarProgression("E thứ", "slowrock");
+  assert.deepEqual(slowRockEm.chordNames, ["Em", "Am", "B7", "Em"]);
+
+  const funkCSharpMinor = getGuitarProgression("C# thứ", "funk");
+  assert.deepEqual(funkCSharpMinor.chordNames, ["C#m", "A", "E", "B"]);
+  for (const bar of funkCSharpMinor.bars) {
+    assert.equal(bar.length, 4);
+    assert.ok(bar.every((hz) => hz > 70 && hz < 500));
   }
 });
 

@@ -1,4 +1,5 @@
 import type { ChordFeel, TimeSignature } from "../types/cajon";
+import { getGuitarProgression } from "../utils/chords";
 
 export type CajonRoomPreset = "dry" | "room" | "acoustic";
 
@@ -1069,14 +1070,10 @@ class CajonAudioEngine {
     stepInBar: number,
     timeSignature: TimeSignature,
     feel: ChordFeel,
-    volume = 0.45
+    volume = 0.45,
+    keyNote?: string
   ): void {
-    const chordProgression: number[][] = [
-      [130.81, 196.0, 261.63, 329.63],
-      [98.0, 196.0, 246.94, 293.66],
-      [110.0, 164.81, 220.0, 261.63],
-      [87.31, 174.61, 220.0, 261.63],
-    ];
+    const chordProgression = getGuitarProgression(keyNote, feel).bars;
     const chord = chordProgression[barIndex % chordProgression.length];
 
     let strumMode: "none" | "bass" | "full" | "soft" | "mute" = "none";
@@ -1120,34 +1117,45 @@ class CajonAudioEngine {
 
     const ctx = this.ensureContext();
     const baseTime = Math.max(ctx.currentTime, time);
-    const out = this.compressor!;
+    const out = this.createVoiceOutput(0.16);
     const notes = strumMode === "bass" ? [chord[0]] : strumMode === "soft" ? chord.slice(1) : chord;
-    const duration = strumMode === "mute" ? 0.08 : strumMode === "bass" ? 0.45 : 0.34;
+    const duration = strumMode === "mute" ? 0.08 : strumMode === "bass" ? 0.5 : 0.38;
     const gainScale = strumMode === "soft" ? 0.55 : strumMode === "mute" ? 0.48 : 0.72;
 
     notes.forEach((freq, idx) => {
-      const noteTime = baseTime + idx * 0.011;
+      const noteTime = baseTime + idx * 0.012;
       const osc = ctx.createOscillator();
+      const bodyOsc = ctx.createOscillator();
       const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
 
       osc.type = "triangle";
       osc.frequency.setValueAtTime(freq, noteTime);
+      bodyOsc.type = "sine";
+      bodyOsc.frequency.setValueAtTime(freq * 2, noteTime);
+
+      const harmonicGain = ctx.createGain();
+      harmonicGain.gain.setValueAtTime(strumMode === "mute" ? 0.06 : 0.14, noteTime);
+      harmonicGain.gain.exponentialRampToValueAtTime(0.001, noteTime + Math.min(0.14, duration));
 
       filter.type = "lowpass";
-      filter.frequency.setValueAtTime(strumMode === "mute" ? 900 : 1900, noteTime);
-      filter.frequency.exponentialRampToValueAtTime(520, noteTime + duration);
+      filter.frequency.setValueAtTime(strumMode === "mute" ? 950 : 2100, noteTime);
+      filter.frequency.exponentialRampToValueAtTime(540, noteTime + duration);
 
       gain.gain.setValueAtTime(0.001, noteTime);
-      gain.gain.linearRampToValueAtTime(volume * gainScale * 0.22, noteTime + 0.008);
+      gain.gain.linearRampToValueAtTime(volume * gainScale * 0.22, noteTime + 0.007);
       gain.gain.exponentialRampToValueAtTime(0.001, noteTime + duration);
 
       osc.connect(filter);
+      bodyOsc.connect(harmonicGain);
+      harmonicGain.connect(filter);
       filter.connect(gain);
       gain.connect(out);
 
       osc.start(noteTime);
+      bodyOsc.start(noteTime);
       osc.stop(noteTime + duration + 0.02);
+      bodyOsc.stop(noteTime + Math.min(0.16, duration + 0.02));
     });
   }
 
