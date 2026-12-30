@@ -269,6 +269,7 @@ export function App() {
       keyNote: song.keyNote,
       structureNote: song.structureNote,
       referenceUrl: song.referenceUrl,
+      beatOffsetSec: song.beatOffsetSec,
     });
     navigateTab("studio");
     notify("Đã nạp cấu hình & nhạc bài hát", `${song.title} · ${song.bpm} BPM`, "success");
@@ -298,11 +299,24 @@ export function App() {
       setSongs((prev) =>
         prev.map((s) =>
           s.id === songId
-            ? { ...s, referenceUrl: nextUrl, updatedAt: new Date().toISOString().slice(0, 10) }
+            ? {
+                ...s,
+                referenceUrl: nextUrl,
+                beatOffsetSec: s.referenceUrl !== nextUrl ? undefined : s.beatOffsetSec,
+                updatedAt: new Date().toISOString().slice(0, 10),
+              }
             : s
         )
       );
-      setActiveSong((prev) => (prev && prev.id === songId ? { ...prev, referenceUrl: nextUrl } : prev));
+      setActiveSong((prev) =>
+        prev && prev.id === songId
+          ? {
+              ...prev,
+              referenceUrl: nextUrl,
+              beatOffsetSec: prev.referenceUrl !== nextUrl ? undefined : prev.beatOffsetSec,
+            }
+          : prev
+      );
       notify(
         nextUrl ? "Đã lưu link nhạc nền cho bài hát" : "Đã gỡ link nhạc nền",
         undefined,
@@ -310,6 +324,22 @@ export function App() {
       );
     },
     [notify, setSongs]
+  );
+
+  const handleUpdateSongBeatOffset = useCallback(
+    (songId: string, nextOffsetSec: number | undefined) => {
+      const cleaned =
+        typeof nextOffsetSec === "number" && Number.isFinite(nextOffsetSec) && nextOffsetSec >= 0
+          ? Number(nextOffsetSec.toFixed(3))
+          : undefined;
+      setSongs((prev) =>
+        prev.map((s) => (s.id === songId ? { ...s, beatOffsetSec: cleaned } : s))
+      );
+      setActiveSong((prev) =>
+        prev && prev.id === songId ? { ...prev, beatOffsetSec: cleaned } : prev
+      );
+    },
+    [setSongs]
   );
 
   const handlePracticeLesson = (
@@ -522,6 +552,7 @@ export function App() {
               onSelectLocalBackingTrack={handleSelectLocalBackingTrack}
               onClearLocalBackingTrack={handleClearLocalBackingTrack}
               onUpdateSongUrl={handleUpdateSongReferenceUrl}
+              onUpdateSongBeatOffset={handleUpdateSongBeatOffset}
               activeSeconds={activeSeconds}
               onTickSecond={() => setActiveSeconds((s) => s + 1)}
               onResetSeconds={() => setActiveSeconds(0)}
@@ -555,6 +586,7 @@ export function App() {
               onSelectLocalBackingTrack={handleSelectLocalBackingTrack}
               onClearLocalBackingTrack={handleClearLocalBackingTrack}
               onUpdateSongUrl={handleUpdateSongReferenceUrl}
+              onUpdateSongBeatOffset={handleUpdateSongBeatOffset}
               onOpenStudio={() => navigateTab("studio")}
               onNotify={notify}
               activeSeconds={activeSeconds}

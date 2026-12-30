@@ -32,6 +32,15 @@ import {
 } from "../src/utils/text.ts";
 import { getGuitarProgression, parseSongKey } from "../src/utils/chords.ts";
 import {
+  formatBeatOffsetClock,
+  getNextAbsoluteStepAtMediaTime,
+  getSongGridPositionForStep,
+  getStepDurationInSongSec,
+  mediaSecToAudioCtxTime,
+  readSmoothedMediaSec,
+  updateSmoothedMediaAnchor,
+} from "../src/utils/songSync.ts";
+import {
   computeSpatialVelocity,
   evaluateHitTiming,
   getSuggestedZonesForCell,
@@ -166,6 +175,39 @@ test("Guitar chords & key parser: nhận diện giọng tiếng Việt/quốc t�
     assert.equal(bar.length, 4);
     assert.ok(bar.every((hz) => hz > 70 && hz < 500));
   }
+});
+
+test("SongSync phase-lock engine: khóa mốc phách 1, co giãn theo tốc độ 0.75x và bám lại tức thì khi tua/lặp A-B", () => {
+  // 92 BPM, nhịp 4/4 -> mỗi bước 16th = 60 / (92 * 4) = 0.16304s
+  const stepDur = getStepDurationInSongSec(92, "4/4");
+  assert.ok(Math.abs(stepDur - 60 / 368) < 1e-6);
+
+  // Vừa bấm Khớp phách 1 tại giây 16.40 -> bước kế tiếp phải là đúng bước 0 (Bùm phách 1)
+  const stepAtAnchor = getNextAbsoluteStepAtMediaTime(16.405, 16.4, 92, "4/4");
+  assert.equal(stepAtAnchor, 0);
+  const pos0 = getSongGridPositionForStep(stepAtAnchor, 16.4, 92, "4/4", 16);
+  assert.equal(pos0.stepInBar, 0);
+  assert.equal(pos0.barNumber, 1);
+
+  // Tua ngược trước mốc phách 1 vẫn giữ chuẩn vòng 16 bước (không ra số âm)
+  const posBefore = getSongGridPositionForStep(-1, 16.4, 92, "4/4", 16);
+  assert.equal(posBefore.stepInBar, 15);
+  assert.equal(posBefore.barNumber, 1);
+
+  // Ở tốc độ 0.75x, 1 bước nhạc dài 0.16304s phải tương ứng 0.16304 / 0.75 = 0.21739s trên AudioContext
+  const anchor0 = { mediaSec: 16.4, audioCtxSec: 100.0, playbackRate: 0.75 };
+  const nextStepAudioTime = mediaSecToAudioCtxTime(16.4 + stepDur, anchor0);
+  assert.ok(Math.abs(nextStepAudioTime - (100.0 + stepDur / 0.75)) < 1e-6);
+
+  // Lọc nhiễu nhỏ (<140ms) và bám tức thì khi tua xa (>=140ms)
+  const smoothRes = updateSmoothedMediaAnchor(anchor0, readSmoothedMediaSec(anchor0, 100.2) + 0.04, 100.2, 0.75);
+  assert.equal(smoothRes.jumped, false);
+  const seekRes = updateSmoothedMediaAnchor(smoothRes.anchor, 35.0, 100.4, 0.75);
+  assert.equal(seekRes.jumped, true);
+  assert.equal(seekRes.anchor.mediaSec, 35.0);
+
+  assert.equal(formatBeatOffsetClock(16.42), "00:16.42");
+  assert.equal(formatBeatOffsetClock(75.5), "01:15.50");
 });
 
 test("ROADMAP_STAGES & CORO_TECHNIQUE_CARDS: toàn bộ task ID duy nhất và targetGrooveId hợp lệ", () => {

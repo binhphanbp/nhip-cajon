@@ -71,6 +71,8 @@ export interface SongItem {
   keyNote: string;
   structureNote: string;
   referenceUrl: string;
+  /** Mốc giây bắt đầu Phách 1 (Bùm) trên bản nhạc để ghép đồng bộ trống mẫu */
+  beatOffsetSec?: number;
   status: SongStatus;
   updatedAt: string;
 }
@@ -103,6 +105,7 @@ export interface StudioContextSong {
   keyNote?: string;
   structureNote: string;
   referenceUrl: string;
+  beatOffsetSec?: number;
 }
 
 export type VideoLessonSource = "youtube" | "gdrive";

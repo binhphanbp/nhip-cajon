@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Check,
   ChevronDown,
   ChevronUp,
+  Crosshair,
   Disc3,
   Drum,
   ExternalLink,
   Guitar,
+  Layers,
   Link2,
   Maximize2,
   Minimize2,
@@ -21,8 +24,16 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import type { ChordFeel, StudioContextSong } from "../types/cajon";
+import { cajonAudio } from "../audio/cajonAudio";
+import type { ChordFeel, StudioContextSong, TimeSignature } from "../types/cajon";
 import { getGuitarProgression } from "../utils/chords";
+import {
+  formatBeatOffsetClock,
+  getStepDurationInSongSec,
+  readSmoothedMediaSec,
+  updateSmoothedMediaAnchor,
+  type MediaClockAnchor,
+} from "../utils/songSync";
 import { formatSecondsClock, parseVideoUrl } from "../utils/videoLessons";
 import { Button, cn } from "./ui/Button";
 import { RangeSlider } from "./ui/RangeSlider";
@@ -36,21 +47,42 @@ export interface LocalBackingTrack {
   url: string;
 }
 
+export interface SongSyncBridge {
+  /** Chế độ phát đồng thời Nhạc bài + Tiếng trống mẫu */
+  mixEnabled: boolean;
+  /** Có kèm Click đếm nhịp khi đang ghép cùng nhạc bài không */
+  mixClickEnabled: boolean;
+  /** Nhạc YouTube / MP3 đang phát thực sự */
+  isBackingPlaying: boolean;
+  /** Tốc độ phát nhạc nền (0.75 | 0.85 | 1 | 1.15) */
+  playbackRate: number;
+  /** Mốc phách 1 (giây trên timeline nhạc) */
+  beatOffsetSec: number;
+  /** Tăng mỗi khi người dùng bấm Khớp phách 1 / Nudge ±25ms / tua / lặp A-B */
+  syncEpoch: number;
+  /** Đọc mỏ neo thời gian nhạc đã lọc mượt theo AudioContext */
+  getSmoothedAnchor: () => MediaClockAnchor | null;
+}
+
 type BackingSourceMode = "youtube" | "local" | "guitar";
 type BackingSpeed = "0.75" | "0.85" | "1" | "1.15";
 
 interface SongBackingPlayerProps {
   song: StudioContextSong;
   grooveFeel: ChordFeel;
+  timeSignature: TimeSignature;
+  stepsPerBar: number;
   currentBpm: number;
-  isMetronomePlaying: boolean;
+  isStandalonePlaying: boolean;
   guitarEnabled: boolean;
   localTrack: LocalBackingTrack | null;
   onSelectLocalTrack: (songId: string, file: File) => void;
   onClearLocalTrack: () => void;
   onUpdateSongUrl: (songId: string, nextUrl: string) => void;
-  onStopMetronome: () => void;
+  onUpdateSongBeatOffset: (songId: string, nextOffsetSec: number | undefined) => void;
+  onStopStandaloneMetronome: () => void;
   onStartGuitarWithMetronome: () => void;
+  onSyncBridgeChange: (bridge: SongSyncBridge) => void;
   onDismissSong: () => void;
   onOpenVirtualCajon?: () => void;
   onOpenStudio?: () => void;
@@ -60,15 +92,19 @@ interface SongBackingPlayerProps {
 export function SongBackingPlayer({
   song,
   grooveFeel,
+  timeSignature,
+  stepsPerBar,
   currentBpm,
-  isMetronomePlaying,
+  isStandalonePlaying,
   guitarEnabled,
   localTrack,
   onSelectLocalTrack,
   onClearLocalTrack,
   onUpdateSongUrl,
-  onStopMetronome,
+  onUpdateSongBeatOffset,
+  onStopStandaloneMetronome,
   onStartGuitarWithMetronome,
+  onSyncBridgeChange,
   onDismissSong,
   onOpenVirtualCajon,
   onOpenStudio,
@@ -87,14 +123,20 @@ export function SongBackingPlayer({
 
   const [panelOpen, setPanelOpen] = useState(true);
   const [sourceMode, setSourceMode] = useState<BackingSourceMode>(() =>
-    activeLocalTrack ? "local" : parsedYoutube ? "youtube" : "youtube"
+    activeLocalTrack ? "local" : "youtube"
   );
   const [videoExpanded, setVideoExpanded] = useState(false);
+
+  // Chế độ Ghép trống mẫu + Nhạc bài (phát cả 2 đồng thời có khóa mốc Phách 1)
+  const [mixWithGroove, setMixWithGroove] = useState(false);
+  const [mixClickEnabled, setMixClickEnabled] = useState(false);
+  const [syncEpoch, setSyncEpoch] = useState(0);
 
   // Điều khiển chung cho trình phát YouTube & File MP3
   const ytRef = useRef<YouTubePlayerHandle>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mediaAnchorRef = useRef<MediaClockAnchor | null>(null);
 
   const [isBackingPlaying, setIsBackingPlaying] = useState(false);
   const [speed, setSpeed] = useState<BackingSpeed>("1");
@@ -110,6 +152,13 @@ export function SongBackingPlayer({
   const [urlDraft, setUrlDraft] = useState(song.referenceUrl);
   const [urlError, setUrlError] = useState("");
 
+  const numericSpeed = Number(speed);
+  const activeBeatOffsetSec = song.beatOffsetSec ?? 0;
+
+  const bumpSyncEpoch = useCallback(() => {
+    setSyncEpoch((n) => n + 1);
+  }, []);
+
   // Đặt lại A-B loop & clock khi đổi bài hát
   useEffect(() => {
     setIsBackingPlaying(false);
@@ -121,23 +170,92 @@ export function SongBackingPlayer({
     setEditingUrl(false);
     setUrlDraft(song.referenceUrl);
     setUrlError("");
-  }, [song.id, song.referenceUrl]);
+    mediaAnchorRef.current = null;
+    bumpSyncEpoch();
+  }, [song.id, song.referenceUrl, bumpSyncEpoch]);
 
   // Đồng bộ tốc độ & âm lượng cho thẻ <audio> file máy
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    audio.playbackRate = Number(speed);
+    audio.playbackRate = numericSpeed;
     if ("preservesPitch" in audio) {
       audio.preservesPitch = true;
     }
-  }, [speed, activeLocalTrack?.url]);
+  }, [numericSpeed, activeLocalTrack?.url]);
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
     audio.volume = Math.max(0, Math.min(1, volume / 100));
   }, [volume, activeLocalTrack?.url]);
+
+  // Cập nhật mỏ neo đồng hồ khi tốc độ đổi
+  useEffect(() => {
+    if (isBackingPlaying && mediaAnchorRef.current) {
+      const ctxTime = cajonAudio.getCurrentTime();
+      const nowMedia = readSmoothedMediaSec(mediaAnchorRef.current, ctxTime);
+      mediaAnchorRef.current = {
+        mediaSec: nowMedia,
+        audioCtxSec: ctxTime,
+        playbackRate: numericSpeed,
+      };
+      bumpSyncEpoch();
+    }
+  }, [numericSpeed, isBackingPlaying, bumpSyncEpoch]);
+
+  // Đẩy trạng thái khóa pha nhạc lên Phòng tập nhịp / Trống Coro ảo
+  const getSmoothedAnchor = useCallback((): MediaClockAnchor | null => {
+    if (sourceMode === "local" && audioRef.current && !audioRef.current.paused) {
+      const ctxTime = cajonAudio.getCurrentTime();
+      const res = updateSmoothedMediaAnchor(
+        mediaAnchorRef.current,
+        audioRef.current.currentTime,
+        ctxTime,
+        numericSpeed
+      );
+      mediaAnchorRef.current = res.anchor;
+    }
+    return mediaAnchorRef.current;
+  }, [sourceMode, numericSpeed]);
+
+  useEffect(() => {
+    const activeMix = mixWithGroove && sourceMode !== "guitar";
+    onSyncBridgeChange({
+      mixEnabled: activeMix,
+      mixClickEnabled,
+      isBackingPlaying: activeMix ? isBackingPlaying : false,
+      playbackRate: numericSpeed,
+      beatOffsetSec: activeBeatOffsetSec,
+      syncEpoch,
+      getSmoothedAnchor,
+    });
+  }, [
+    mixWithGroove,
+    mixClickEnabled,
+    sourceMode,
+    isBackingPlaying,
+    numericSpeed,
+    activeBeatOffsetSec,
+    syncEpoch,
+    getSmoothedAnchor,
+    onSyncBridgeChange,
+  ]);
+
+  // Tắt đồng bộ khi đóng/unmount
+  useEffect(() => {
+    return () => {
+      onSyncBridgeChange({
+        mixEnabled: false,
+        mixClickEnabled: false,
+        isBackingPlaying: false,
+        playbackRate: 1,
+        beatOffsetSec: 0,
+        syncEpoch: 0,
+        getSmoothedAnchor: () => null,
+      });
+    };
+  }, [onSyncBridgeChange]);
 
   // Dừng trình phát kia khi chuyển nguồn phát
   const handleSwitchMode = (nextMode: BackingSourceMode) => {
@@ -148,6 +266,7 @@ export function SongBackingPlayer({
     if (sourceMode === "local" && audioRef.current) {
       audioRef.current.pause();
     }
+    mediaAnchorRef.current = null;
     setIsBackingPlaying(false);
     setLoopA(null);
     setLoopB(null);
@@ -155,63 +274,174 @@ export function SongBackingPlayer({
     setCurrentSec(0);
     setDurationSec(0);
     setSourceMode(nextMode);
+    bumpSyncEpoch();
   };
 
-  // Tự dừng nhạc YouTube/MP3 khi người dùng bật lại Metronome Click để không bị lệch pha nhịp
+  // Tự dừng nhạc YouTube/MP3 khi người dùng bấm Phát nhịp độc lập để tránh hai nhịp đè nhau
   useEffect(() => {
-    if (!isMetronomePlaying) return;
+    if (!isStandalonePlaying) return;
     if (sourceMode === "youtube") {
       ytRef.current?.pause();
     }
     if (sourceMode === "local" && audioRef.current && !audioRef.current.paused) {
       audioRef.current.pause();
     }
-  }, [isMetronomePlaying, sourceMode]);
+  }, [isStandalonePlaying, sourceMode]);
 
   const handleYtPlayState = useCallback(
     (playing: boolean) => {
       setIsBackingPlaying(playing);
       if (playing) {
-        onStopMetronome();
+        onStopStandaloneMetronome();
+        const observed = ytRef.current?.getCurrentTime() ?? currentSec;
+        const ctxTime = cajonAudio.getCurrentTime();
+        mediaAnchorRef.current = {
+          mediaSec: observed,
+          audioCtxSec: ctxTime,
+          playbackRate: numericSpeed,
+        };
+        bumpSyncEpoch();
+      } else {
+        mediaAnchorRef.current = null;
       }
     },
-    [onStopMetronome]
+    [onStopStandaloneMetronome, currentSec, numericSpeed, bumpSyncEpoch]
   );
 
-  const handleYtTimeUpdate = useCallback((curr: number, dur: number) => {
-    setCurrentSec(curr);
-    if (dur > 0) setDurationSec(dur);
-  }, []);
+  const handleYtTimeUpdate = useCallback(
+    (curr: number, dur: number) => {
+      setCurrentSec(curr);
+      if (dur > 0) setDurationSec(dur);
+      if (isBackingPlaying && sourceMode === "youtube") {
+        const ctxTime = cajonAudio.getCurrentTime();
+        const res = updateSmoothedMediaAnchor(mediaAnchorRef.current, curr, ctxTime, numericSpeed);
+        mediaAnchorRef.current = res.anchor;
+        if (res.jumped) {
+          bumpSyncEpoch();
+        }
+      }
+    },
+    [isBackingPlaying, sourceMode, numericSpeed, bumpSyncEpoch]
+  );
 
   const noopPersist = useCallback(() => {
-    // Vị trí bài nhạc nền không cần lưu lâu dài như bài giảng
+    // Không ghi đè resume bài giảng
   }, []);
+
+  const readCurrentLiveMediaSec = (): number => {
+    if (sourceMode === "local" && audioRef.current) {
+      return audioRef.current.currentTime;
+    }
+    if (isBackingPlaying && mediaAnchorRef.current) {
+      return readSmoothedMediaSec(mediaAnchorRef.current, cajonAudio.getCurrentTime());
+    }
+    if (sourceMode === "youtube") {
+      return ytRef.current?.getCurrentTime() ?? currentSec;
+    }
+    return currentSec;
+  };
+
+  const handleToggleMixWithGroove = () => {
+    setMixWithGroove((prev) => {
+      const next = !prev;
+      if (next) {
+        onStopStandaloneMetronome();
+        cajonAudio.ensureContext();
+        // Dịu nhẹ âm lượng nhạc nền lần đầu bật ghép để tiếng Cajon mẫu nghe tách rõ
+        setVolume((v) => (v > 70 ? 64 : v));
+        if (isBackingPlaying) {
+          const observed = readCurrentLiveMediaSec();
+          mediaAnchorRef.current = {
+            mediaSec: observed,
+            audioCtxSec: cajonAudio.getCurrentTime(),
+            playbackRate: numericSpeed,
+          };
+        }
+        bumpSyncEpoch();
+        onNotify?.(
+          "Đã bật Ghép trống mẫu + Nhạc",
+          "Bấm 'Khớp phách 1 (Bùm)' đúng lúc bài vào phách 1 để khóa nhịp khít.",
+          "success"
+        );
+      }
+      return next;
+    });
+  };
+
+  const handleCaptureDownbeat = () => {
+    cajonAudio.ensureContext();
+    const nowMedia = readCurrentLiveMediaSec();
+    const snapped = Math.max(0, Number(nowMedia.toFixed(3)));
+    if (isBackingPlaying) {
+      mediaAnchorRef.current = {
+        mediaSec: snapped,
+        audioCtxSec: cajonAudio.getCurrentTime(),
+        playbackRate: numericSpeed,
+      };
+    }
+    onUpdateSongBeatOffset(song.id, snapped);
+    bumpSyncEpoch();
+    onNotify?.(
+      `Đã khóa Phách 1 tại ${formatBeatOffsetClock(snapped)}`,
+      "Dùng -25ms / +25ms nếu muốn căn khít từng phần nhỏ.",
+      "success"
+    );
+  };
+
+  const handleNudgeOffset = (deltaSec: number) => {
+    const barDuration = getStepDurationInSongSec(currentBpm, timeSignature) * stepsPerBar;
+    let next = activeBeatOffsetSec + deltaSec;
+    if (next < 0) {
+      next = ((next % barDuration) + barDuration) % barDuration;
+    }
+    onUpdateSongBeatOffset(song.id, Number(next.toFixed(3)));
+    bumpSyncEpoch();
+  };
 
   const seekBy = (deltaSec: number) => {
     const target = Math.max(0, currentSec + deltaSec);
     if (sourceMode === "youtube") {
       ytRef.current?.seekTo(target, isBackingPlaying);
       setCurrentSec(target);
+      if (isBackingPlaying) {
+        mediaAnchorRef.current = {
+          mediaSec: target,
+          audioCtxSec: cajonAudio.getCurrentTime(),
+          playbackRate: numericSpeed,
+        };
+        bumpSyncEpoch();
+      }
     } else if (sourceMode === "local" && audioRef.current) {
       const clamped = durationSec > 0 ? Math.min(durationSec, target) : target;
       audioRef.current.currentTime = clamped;
       setCurrentSec(clamped);
+      if (isBackingPlaying) {
+        mediaAnchorRef.current = {
+          mediaSec: clamped,
+          audioCtxSec: cajonAudio.getCurrentTime(),
+          playbackRate: numericSpeed,
+        };
+        bumpSyncEpoch();
+      }
     }
   };
 
   const toggleBackingPlay = () => {
+    if (mixWithGroove) {
+      cajonAudio.ensureContext();
+    }
     if (sourceMode === "youtube") {
       if (isBackingPlaying) {
         ytRef.current?.pause();
       } else {
-        onStopMetronome();
+        onStopStandaloneMetronome();
         ytRef.current?.play();
       }
       return;
     }
     if (sourceMode === "local" && audioRef.current) {
       if (audioRef.current.paused) {
-        onStopMetronome();
+        onStopStandaloneMetronome();
         void audioRef.current.play();
       } else {
         audioRef.current.pause();
@@ -220,11 +450,7 @@ export function SongBackingPlayer({
   };
 
   const handleSetLoopA = () => {
-    const now = Math.floor(
-      sourceMode === "youtube"
-        ? (ytRef.current?.getCurrentTime() ?? currentSec)
-        : (audioRef.current?.currentTime ?? currentSec)
-    );
+    const now = Math.floor(readCurrentLiveMediaSec());
     setLoopA(now);
     if (loopB !== null && loopB <= now + 1) {
       setLoopB(null);
@@ -233,30 +459,36 @@ export function SongBackingPlayer({
   };
 
   const handleSetLoopB = () => {
-    const now = Math.floor(
-      sourceMode === "youtube"
-        ? (ytRef.current?.getCurrentTime() ?? currentSec)
-        : (audioRef.current?.currentTime ?? currentSec)
-    );
+    const now = Math.floor(readCurrentLiveMediaSec());
     const startA = loopA !== null && loopA < now ? loopA : Math.max(0, now - 8);
     if (now <= startA) {
-      onNotify?.("Điểm B phải lớn hơn điểm A", "Phát thêm vài giây rồi bấm Đặt B & Lặp.", "info");
+      onNotify?.("Điểm B phải lớn hơn điểm A", "Phát thêm vài giây rồi bấm Lặp A–B.", "info");
       return;
     }
     setLoopA(startA);
     setLoopB(now);
     setLoopEnabled(true);
     if (sourceMode === "youtube") {
-      onStopMetronome();
+      onStopStandaloneMetronome();
       ytRef.current?.seekTo(startA, true);
     } else if (sourceMode === "local" && audioRef.current) {
-      onStopMetronome();
+      onStopStandaloneMetronome();
       audioRef.current.currentTime = startA;
       void audioRef.current.play();
     }
+    if (mixWithGroove) {
+      mediaAnchorRef.current = {
+        mediaSec: startA,
+        audioCtxSec: cajonAudio.getCurrentTime(),
+        playbackRate: numericSpeed,
+      };
+      bumpSyncEpoch();
+    }
     onNotify?.(
       `Đang lặp đoạn ${formatSecondsClock(startA)} – ${formatSecondsClock(now)}`,
-      "Tập mượt chuyển đoạn Verse / Điệp khúc theo đúng nhạc nền.",
+      mixWithGroove
+        ? "Trống mẫu sẽ tự bám lại phách 1 ở mỗi vòng lặp."
+        : "Tập mượt chuyển đoạn Verse / Điệp khúc theo đúng nhạc nền.",
       "success"
     );
   };
@@ -300,7 +532,108 @@ export function SongBackingPlayer({
     return `https://www.youtube.com/results?search_query=${q}`;
   }, [song.title, song.artist]);
 
-  const effectiveBpm = Math.round(currentBpm * Number(speed));
+  const effectiveBpm = Math.round(currentBpm * numericSpeed);
+
+  const renderMixOverlayBar = () => (
+    <div className="rounded-xl border border-border bg-surface p-3">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={mixWithGroove}
+            onClick={handleToggleMixWithGroove}
+            className={cn(
+              "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-medium outline-hidden transition-colors",
+              mixWithGroove
+                ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+                : "bg-foreground/6 text-foreground/80 hover:bg-foreground/10 hover:text-foreground"
+            )}
+          >
+            {mixWithGroove ? (
+              <Check className="size-3.5" aria-hidden="true" />
+            ) : (
+              <Layers className="size-3.5" aria-hidden="true" />
+            )}
+            Ghép trống mẫu + Nhạc
+          </button>
+
+          {mixWithGroove ? (
+            <button
+              type="button"
+              aria-pressed={mixClickEnabled}
+              onClick={() => setMixClickEnabled((prev) => !prev)}
+              className={cn(
+                "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium outline-hidden transition-colors",
+                mixClickEnabled
+                  ? "bg-primary-light text-primary"
+                  : "bg-foreground/5 text-muted hover:bg-foreground/10 hover:text-foreground"
+              )}
+            >
+              {mixClickEnabled ? <Check className="size-3.5" aria-hidden="true" /> : null}
+              Kèm Click
+            </button>
+          ) : null}
+        </div>
+
+        <p className="text-xs text-pretty text-muted">
+          {mixWithGroove
+            ? `Đang khóa trống mẫu theo nhạc (${effectiveBpm} BPM · tự giãn theo ${speed}x).`
+            : "Tắt để tự đánh theo nhạc thật; bật nếu muốn nghe trống mẫu gõ đè lên bài."}
+        </p>
+      </div>
+
+      {mixWithGroove ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-border pt-2.5">
+          <Button
+            variant="primary"
+            icon={Crosshair}
+            onClick={handleCaptureDownbeat}
+            className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
+          >
+            Khớp phách 1 (Bùm)
+          </Button>
+
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="Dịch trống mẫu sớm 25 mili giây"
+              onClick={() => handleNudgeOffset(-0.025)}
+              className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium tabular-nums text-foreground outline-hidden transition-colors hover:bg-button-hover"
+            >
+              -25ms
+            </button>
+            <button
+              type="button"
+              aria-label="Dịch trống mẫu trễ 25 mili giây"
+              onClick={() => handleNudgeOffset(0.025)}
+              className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium tabular-nums text-foreground outline-hidden transition-colors hover:bg-button-hover"
+            >
+              +25ms
+            </button>
+          </div>
+
+          <span className="font-mono text-xs tabular-nums text-muted">
+            {song.beatOffsetSec !== undefined
+              ? `Mốc phách 1: ${formatBeatOffsetClock(song.beatOffsetSec)}`
+              : "Mốc phách 1: 00:00.00 (bấm Khớp phách 1 lúc bài vào Bùm)"}
+          </span>
+
+          {song.beatOffsetSec !== undefined && song.beatOffsetSec > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                onUpdateSongBeatOffset(song.id, undefined);
+                bumpSyncEpoch();
+              }}
+              className="ml-auto inline-flex h-8 cursor-pointer items-center rounded-lg px-2 text-xs font-medium text-muted outline-hidden hover:bg-foreground/5 hover:text-foreground"
+            >
+              Về 0s
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
 
   return (
     <section className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
@@ -316,7 +649,10 @@ export function SongBackingPlayer({
               <span className="text-xs text-muted">· Tone {song.keyNote}</span>
             ) : null}
             {isBackingPlaying ? (
-              <StatusBadge tone="success" label="Đang phát nhạc nền" />
+              <StatusBadge
+                tone="success"
+                label={mixWithGroove && sourceMode !== "guitar" ? "Đang ghép nhạc + trống mẫu" : "Đang phát nhạc nền"}
+              />
             ) : null}
           </div>
           <h2 className="mt-1.5 text-base font-semibold text-balance text-foreground">
@@ -395,9 +731,11 @@ export function SongBackingPlayer({
 
             {sourceMode !== "guitar" ? (
               <span className="text-xs text-pretty text-muted">
-                {isBackingPlaying
-                  ? "Đã tự tạm dừng Click/trống mẫu để tránh lệch pha với bản thu thật."
-                  : "Phát nhạc nền để đánh theo bài; dùng Lặp A–B hoặc 0.75x cho đoạn khó."}
+                {mixWithGroove
+                  ? "Chế độ Ghép: trống mẫu & đèn lưới nhịp tự chạy theo nhạc bài."
+                  : isBackingPlaying
+                    ? "Đang phát nhạc riêng (Click/trống mẫu tạm tắt để tránh lệch pha)."
+                    : "Bật 'Ghép trống mẫu + Nhạc' bên dưới nếu muốn nghe trống mẫu gõ cùng bài."}
               </span>
             ) : null}
           </div>
@@ -406,185 +744,192 @@ export function SongBackingPlayer({
           {sourceMode === "youtube" ? (
             <div className="space-y-3 rounded-xl bg-background p-3 sm:p-3.5">
               {parsedYoutube && !editingUrl ? (
-                <div
-                  className={cn(
-                    "grid gap-3",
-                    videoExpanded
-                      ? "grid-cols-1"
-                      : "grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)] md:items-start"
-                  )}
-                >
-                  {/* Khung YouTube IFrame (mini 240px hoặc phóng to 16:9) */}
-                  <div className={cn("w-full", videoExpanded ? "max-w-2xl" : "max-w-sm md:max-w-none")}>
-                    <YouTubeLessonPlayer
-                      ref={ytRef}
-                      videoId={parsedYoutube.videoId}
-                      initialPositionSec={0}
-                      playbackRate={Number(speed)}
-                      volume={volume}
-                      loopA={loopA}
-                      loopB={loopB}
-                      loopEnabled={loopEnabled}
-                      onTimeUpdate={handleYtTimeUpdate}
-                      onPersistPosition={noopPersist}
-                      onPlayStateChange={handleYtPlayState}
-                    />
-                  </div>
-
-                  {/* Thanh điều khiển nhạc công */}
-                  <div className="flex min-w-0 flex-col gap-2.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Button
-                        variant="primary"
-                        icon={isBackingPlaying ? Pause : Play}
-                        onClick={toggleBackingPlay}
-                        className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
-                      >
-                        {isBackingPlaying ? "Tạm dừng nhạc" : "Phát nhạc bài"}
-                      </Button>
-
-                      <Button
-                        variant="outline"
-                        icon={RotateCcw}
-                        onClick={() => seekBy(-5)}
-                        className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
-                      >
-                        -5s
-                      </Button>
-                      <Button
-                        variant="outline"
-                        icon={RotateCw}
-                        onClick={() => seekBy(5)}
-                        className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
-                      >
-                        +5s
-                      </Button>
-
-                      <span className="px-1 font-mono text-xs tabular-nums text-muted">
-                        {formatSecondsClock(currentSec)}
-                        {durationSec > 0 ? ` / ${formatSecondsClock(durationSec)}` : ""}
-                      </span>
-
-                      <button
-                        type="button"
-                        onClick={() => setVideoExpanded((v) => !v)}
-                        className="ml-auto inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-foreground outline-hidden transition-colors hover:bg-button-hover"
-                      >
-                        {videoExpanded ? (
-                          <>
-                            <Minimize2 className="size-3.5" aria-hidden="true" />
-                            Thu gọn
-                          </>
-                        ) : (
-                          <>
-                            <Maximize2 className="size-3.5" aria-hidden="true" />
-                            Phóng to
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    {/* Tốc độ chậm/nhanh & Lặp đoạn A-B */}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <SegmentedControl<BackingSpeed>
-                        ariaLabel="Tốc độ phát nhạc nền"
-                        value={speed}
-                        onChange={setSpeed}
-                        options={[
-                          { value: "0.75", label: "0.75x" },
-                          { value: "0.85", label: "0.85x" },
-                          { value: "1", label: "1x" },
-                          { value: "1.15", label: "1.15x" },
-                        ]}
+                <>
+                  <div
+                    className={cn(
+                      "grid gap-3",
+                      videoExpanded
+                        ? "grid-cols-1"
+                        : "grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)] md:items-start"
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "w-full",
+                        videoExpanded ? "max-w-2xl" : "max-w-sm md:max-w-none"
+                      )}
+                    >
+                      <YouTubeLessonPlayer
+                        ref={ytRef}
+                        videoId={parsedYoutube.videoId}
+                        initialPositionSec={0}
+                        playbackRate={numericSpeed}
+                        volume={volume}
+                        loopA={loopA}
+                        loopB={loopB}
+                        loopEnabled={loopEnabled}
+                        onTimeUpdate={handleYtTimeUpdate}
+                        onPersistPosition={noopPersist}
+                        onPlayStateChange={handleYtPlayState}
                       />
-                      {speed !== "1" ? (
-                        <span className="text-xs tabular-nums text-muted">
-                          ~{effectiveBpm} BPM
-                        </span>
-                      ) : null}
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          variant={loopA !== null ? "secondary" : "outline"}
-                          onClick={handleSetLoopA}
-                          className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
-                        >
-                          {loopA !== null ? `A: ${formatSecondsClock(loopA)}` : "Đặt A"}
-                        </Button>
-                        <Button
-                          variant={loopEnabled ? "primary" : "outline"}
-                          icon={Repeat}
-                          onClick={handleSetLoopB}
-                          className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
-                        >
-                          {loopB !== null ? `B: ${formatSecondsClock(loopB)}` : "Lặp A–B"}
-                        </Button>
-                        {loopA !== null || loopB !== null ? (
-                          <Button
-                            variant="outline"
-                            onClick={handleClearLoop}
-                            className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
-                          >
-                            Tắt lặp
-                          </Button>
-                        ) : null}
-                      </div>
                     </div>
 
-                    {/* Âm lượng nhạc nền & liên kết đổi beat */}
-                    <div className="flex flex-col gap-2.5 border-t border-border pt-2.5 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-xs">
-                        <Volume2 className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
-                        <span className="shrink-0 text-xs text-muted">Nhạc</span>
-                        <RangeSlider
-                          ariaLabel="Âm lượng nhạc nền YouTube"
-                          min={0}
-                          max={100}
-                          value={volume}
-                          onChange={setVolume}
-                        />
-                        <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">
-                          {volume}%
-                        </span>
-                      </div>
-
+                    <div className="flex min-w-0 flex-col gap-2.5">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          variant="primary"
+                          icon={isBackingPlaying ? Pause : Play}
+                          onClick={toggleBackingPlay}
+                          className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
+                        >
+                          {isBackingPlaying ? "Tạm dừng nhạc" : "Phát nhạc bài"}
+                        </Button>
+
+                        <Button
+                          variant="outline"
+                          icon={RotateCcw}
+                          onClick={() => seekBy(-5)}
+                          className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
+                        >
+                          -5s
+                        </Button>
+                        <Button
+                          variant="outline"
+                          icon={RotateCw}
+                          onClick={() => seekBy(5)}
+                          className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
+                        >
+                          +5s
+                        </Button>
+
+                        <span className="px-1 font-mono text-xs tabular-nums text-muted">
+                          {formatSecondsClock(currentSec)}
+                          {durationSec > 0 ? ` / ${formatSecondsClock(durationSec)}` : ""}
+                        </span>
+
                         <button
                           type="button"
-                          onClick={() => {
-                            setUrlDraft(song.referenceUrl);
-                            setUrlError("");
-                            setEditingUrl(true);
-                          }}
-                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-foreground outline-hidden transition-colors hover:bg-button-hover"
+                          onClick={() => setVideoExpanded((v) => !v)}
+                          className="ml-auto inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-foreground outline-hidden transition-colors hover:bg-button-hover"
                         >
-                          <Link2 className="size-3.5" aria-hidden="true" />
-                          Đổi link Beat
+                          {videoExpanded ? (
+                            <>
+                              <Minimize2 className="size-3.5" aria-hidden="true" />
+                              Thu gọn
+                            </>
+                          ) : (
+                            <>
+                              <Maximize2 className="size-3.5" aria-hidden="true" />
+                              Phóng to
+                            </>
+                          )}
                         </button>
-                        <a
-                          href={acousticSearchUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-foreground outline-hidden transition-colors hover:bg-button-hover"
-                        >
-                          <Search className="size-3.5" aria-hidden="true" />
-                          Tìm bản Acoustic
-                        </a>
-                        <a
-                          href={parsedYoutube.canonicalUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted outline-hidden transition-colors hover:bg-foreground/5 hover:text-foreground"
-                        >
-                          <ExternalLink className="size-3.5" aria-hidden="true" />
-                          YouTube
-                        </a>
+                      </div>
+
+                      {/* Tốc độ chậm/nhanh & Lặp đoạn A-B */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <SegmentedControl<BackingSpeed>
+                          ariaLabel="Tốc độ phát nhạc nền"
+                          value={speed}
+                          onChange={setSpeed}
+                          options={[
+                            { value: "0.75", label: "0.75x" },
+                            { value: "0.85", label: "0.85x" },
+                            { value: "1", label: "1x" },
+                            { value: "1.15", label: "1.15x" },
+                          ]}
+                        />
+                        {speed !== "1" ? (
+                          <span className="text-xs tabular-nums text-muted">
+                            ~{effectiveBpm} BPM
+                          </span>
+                        ) : null}
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            variant={loopA !== null ? "secondary" : "outline"}
+                            onClick={handleSetLoopA}
+                            className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
+                          >
+                            {loopA !== null ? `A: ${formatSecondsClock(loopA)}` : "Đặt A"}
+                          </Button>
+                          <Button
+                            variant={loopEnabled ? "primary" : "outline"}
+                            icon={Repeat}
+                            onClick={handleSetLoopB}
+                            className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
+                          >
+                            {loopB !== null ? `B: ${formatSecondsClock(loopB)}` : "Lặp A–B"}
+                          </Button>
+                          {loopA !== null || loopB !== null ? (
+                            <Button
+                              variant="outline"
+                              onClick={handleClearLoop}
+                              className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
+                            >
+                              Tắt lặp
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {/* Âm lượng nhạc nền & liên kết đổi beat */}
+                      <div className="flex flex-col gap-2.5 border-t border-border pt-2.5 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-xs">
+                          <Volume2 className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                          <span className="shrink-0 text-xs text-muted">Nhạc</span>
+                          <RangeSlider
+                            ariaLabel="Âm lượng nhạc nền YouTube"
+                            min={0}
+                            max={100}
+                            value={volume}
+                            onChange={setVolume}
+                          />
+                          <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">
+                            {volume}%
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUrlDraft(song.referenceUrl);
+                              setUrlError("");
+                              setEditingUrl(true);
+                            }}
+                            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-foreground outline-hidden transition-colors hover:bg-button-hover"
+                          >
+                            <Link2 className="size-3.5" aria-hidden="true" />
+                            Đổi link Beat
+                          </button>
+                          <a
+                            href={acousticSearchUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-foreground outline-hidden transition-colors hover:bg-button-hover"
+                          >
+                            <Search className="size-3.5" aria-hidden="true" />
+                            Tìm bản Acoustic
+                          </a>
+                          <a
+                            href={parsedYoutube.canonicalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted outline-hidden transition-colors hover:bg-foreground/5 hover:text-foreground"
+                          >
+                            <ExternalLink className="size-3.5" aria-hidden="true" />
+                            YouTube
+                          </a>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
+
+                  {/* Thanh Ghép trống mẫu + Nhạc bài & Khớp phách 1 */}
+                  {renderMixOverlayBar()}
+                </>
               ) : (
-                /* Form gắn hoặc đổi link YouTube / Beat Acoustic */
                 <form onSubmit={handleSaveYoutubeUrl} className="space-y-2.5">
                   {song.referenceUrl && !parsedYoutube && /^https?:\/\//i.test(song.referenceUrl) ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs">
@@ -683,7 +1028,7 @@ export function SongBackingPlayer({
                       Mở file nhạc nền / Drumless MP3 từ máy tính hoặc điện thoại
                     </p>
                     <p className="mt-0.5 text-xs text-pretty text-muted">
-                      Phát trực tiếp trong trình duyệt (không tải lên mạng), hỗ trợ làm chậm giữ đúng cao độ và lặp đoạn A–B.
+                      Phát trực tiếp trong trình duyệt (không tải lên mạng), hỗ trợ ghép trống mẫu, làm chậm giữ đúng cao độ và lặp đoạn A–B.
                     </p>
                   </div>
                   <Button
@@ -696,168 +1041,200 @@ export function SongBackingPlayer({
                   </Button>
                 </div>
               ) : (
-                <div className="space-y-2.5">
-                  <audio
-                    ref={audioRef}
-                    src={activeLocalTrack.url}
-                    preload="metadata"
-                    onLoadedMetadata={(e) => {
-                      const dur = e.currentTarget.duration;
-                      if (Number.isFinite(dur)) setDurationSec(dur);
-                      e.currentTarget.volume = Math.max(0, Math.min(1, volume / 100));
-                      e.currentTarget.playbackRate = Number(speed);
-                    }}
-                    onPlay={() => {
-                      setIsBackingPlaying(true);
-                      onStopMetronome();
-                    }}
-                    onPause={() => setIsBackingPlaying(false)}
-                    onEnded={() => setIsBackingPlaying(false)}
-                    onTimeUpdate={(e) => {
-                      const curr = e.currentTarget.currentTime;
-                      setCurrentSec(curr);
-                      if (
-                        loopEnabled &&
-                        loopA !== null &&
-                        loopB !== null &&
-                        loopB > loopA + 0.4 &&
-                        curr >= loopB
-                      ) {
-                        e.currentTarget.currentTime = loopA;
-                      }
-                    }}
-                  />
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Music className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                      <span className="truncate text-sm font-medium text-foreground">
-                        {activeLocalTrack.fileName}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-foreground outline-hidden hover:bg-button-hover"
-                      >
-                        Đổi file
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Gỡ file nhạc nền"
-                        onClick={() => {
-                          audioRef.current?.pause();
-                          setIsBackingPlaying(false);
-                          onClearLocalTrack();
-                        }}
-                        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted outline-hidden hover:bg-rose-500/10 hover:text-rose-700"
-                      >
-                        <Trash2 className="size-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Thanh tua thời gian */}
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-11 shrink-0 font-mono text-xs tabular-nums text-muted">
-                      {formatSecondsClock(currentSec)}
-                    </span>
-                    <RangeSlider
-                      ariaLabel="Tua vị trí bài nhạc nền"
-                      min={0}
-                      max={Math.max(1, Math.floor(durationSec))}
-                      value={Math.min(Math.floor(durationSec || 1), Math.floor(currentSec))}
-                      onChange={(nextSec) => {
-                        if (audioRef.current) {
-                          audioRef.current.currentTime = nextSec;
+                <>
+                  <div className="space-y-2.5">
+                    <audio
+                      ref={audioRef}
+                      src={activeLocalTrack.url}
+                      preload="metadata"
+                      onLoadedMetadata={(e) => {
+                        const dur = e.currentTarget.duration;
+                        if (Number.isFinite(dur)) setDurationSec(dur);
+                        e.currentTarget.volume = Math.max(0, Math.min(1, volume / 100));
+                        e.currentTarget.playbackRate = numericSpeed;
+                      }}
+                      onPlay={(e) => {
+                        setIsBackingPlaying(true);
+                        onStopStandaloneMetronome();
+                        mediaAnchorRef.current = {
+                          mediaSec: e.currentTarget.currentTime,
+                          audioCtxSec: cajonAudio.getCurrentTime(),
+                          playbackRate: numericSpeed,
+                        };
+                        bumpSyncEpoch();
+                      }}
+                      onPause={() => {
+                        setIsBackingPlaying(false);
+                        mediaAnchorRef.current = null;
+                      }}
+                      onEnded={() => {
+                        setIsBackingPlaying(false);
+                        mediaAnchorRef.current = null;
+                      }}
+                      onTimeUpdate={(e) => {
+                        const curr = e.currentTarget.currentTime;
+                        setCurrentSec(curr);
+                        if (
+                          loopEnabled &&
+                          loopA !== null &&
+                          loopB !== null &&
+                          loopB > loopA + 0.4 &&
+                          curr >= loopB
+                        ) {
+                          e.currentTarget.currentTime = loopA;
+                          mediaAnchorRef.current = {
+                            mediaSec: loopA,
+                            audioCtxSec: cajonAudio.getCurrentTime(),
+                            playbackRate: numericSpeed,
+                          };
+                          bumpSyncEpoch();
                         }
-                        setCurrentSec(nextSec);
                       }}
                     />
-                    <span className="w-11 shrink-0 text-right font-mono text-xs tabular-nums text-muted">
-                      {formatSecondsClock(durationSec)}
-                    </span>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="primary"
-                      icon={isBackingPlaying ? Pause : Play}
-                      onClick={toggleBackingPlay}
-                      className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
-                    >
-                      {isBackingPlaying ? "Tạm dừng" : "Phát file"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      icon={RotateCcw}
-                      onClick={() => seekBy(-5)}
-                      className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
-                    >
-                      -5s
-                    </Button>
-                    <Button
-                      variant="outline"
-                      icon={RotateCw}
-                      onClick={() => seekBy(5)}
-                      className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
-                    >
-                      +5s
-                    </Button>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Music className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                        <span className="truncate text-sm font-medium text-foreground">
+                          {activeLocalTrack.fileName}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-foreground outline-hidden hover:bg-button-hover"
+                        >
+                          Đổi file
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Gỡ file nhạc nền"
+                          onClick={() => {
+                            audioRef.current?.pause();
+                            setIsBackingPlaying(false);
+                            mediaAnchorRef.current = null;
+                            onClearLocalTrack();
+                          }}
+                          className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted outline-hidden hover:bg-rose-500/10 hover:text-rose-700"
+                        >
+                          <Trash2 className="size-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
 
-                    <SegmentedControl<BackingSpeed>
-                      ariaLabel="Tốc độ phát file nhạc"
-                      value={speed}
-                      onChange={setSpeed}
-                      options={[
-                        { value: "0.75", label: "0.75x" },
-                        { value: "0.85", label: "0.85x" },
-                        { value: "1", label: "1x" },
-                        { value: "1.15", label: "1.15x" },
-                      ]}
-                    />
-
-                    <Button
-                      variant={loopA !== null ? "secondary" : "outline"}
-                      onClick={handleSetLoopA}
-                      className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
-                    >
-                      {loopA !== null ? `A: ${formatSecondsClock(loopA)}` : "Đặt A"}
-                    </Button>
-                    <Button
-                      variant={loopEnabled ? "primary" : "outline"}
-                      icon={Repeat}
-                      onClick={handleSetLoopB}
-                      className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
-                    >
-                      {loopB !== null ? `B: ${formatSecondsClock(loopB)}` : "Lặp A–B"}
-                    </Button>
-                    {loopA !== null || loopB !== null ? (
-                      <Button
-                        variant="outline"
-                        onClick={handleClearLoop}
-                        className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
-                      >
-                        Tắt lặp
-                      </Button>
-                    ) : null}
-
-                    <div className="flex min-w-36 flex-1 items-center gap-2 sm:ml-auto sm:max-w-44">
-                      <Volume2 className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                    {/* Thanh tua thời gian */}
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-11 shrink-0 font-mono text-xs tabular-nums text-muted">
+                        {formatSecondsClock(currentSec)}
+                      </span>
                       <RangeSlider
-                        ariaLabel="Âm lượng file nhạc nền"
+                        ariaLabel="Tua vị trí bài nhạc nền"
                         min={0}
-                        max={100}
-                        value={volume}
-                        onChange={setVolume}
+                        max={Math.max(1, Math.floor(durationSec))}
+                        value={Math.min(Math.floor(durationSec || 1), Math.floor(currentSec))}
+                        onChange={(nextSec) => {
+                          if (audioRef.current) {
+                            audioRef.current.currentTime = nextSec;
+                          }
+                          setCurrentSec(nextSec);
+                          if (isBackingPlaying) {
+                            mediaAnchorRef.current = {
+                              mediaSec: nextSec,
+                              audioCtxSec: cajonAudio.getCurrentTime(),
+                              playbackRate: numericSpeed,
+                            };
+                            bumpSyncEpoch();
+                          }
+                        }}
                       />
-                      <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">
-                        {volume}%
+                      <span className="w-11 shrink-0 text-right font-mono text-xs tabular-nums text-muted">
+                        {formatSecondsClock(durationSec)}
                       </span>
                     </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="primary"
+                        icon={isBackingPlaying ? Pause : Play}
+                        onClick={toggleBackingPlay}
+                        className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
+                      >
+                        {isBackingPlaying ? "Tạm dừng" : "Phát file"}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        icon={RotateCcw}
+                        onClick={() => seekBy(-5)}
+                        className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
+                      >
+                        -5s
+                      </Button>
+                      <Button
+                        variant="outline"
+                        icon={RotateCw}
+                        onClick={() => seekBy(5)}
+                        className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
+                      >
+                        +5s
+                      </Button>
+
+                      <SegmentedControl<BackingSpeed>
+                        ariaLabel="Tốc độ phát file nhạc"
+                        value={speed}
+                        onChange={setSpeed}
+                        options={[
+                          { value: "0.75", label: "0.75x" },
+                          { value: "0.85", label: "0.85x" },
+                          { value: "1", label: "1x" },
+                          { value: "1.15", label: "1.15x" },
+                        ]}
+                      />
+
+                      <Button
+                        variant={loopA !== null ? "secondary" : "outline"}
+                        onClick={handleSetLoopA}
+                        className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
+                      >
+                        {loopA !== null ? `A: ${formatSecondsClock(loopA)}` : "Đặt A"}
+                      </Button>
+                      <Button
+                        variant={loopEnabled ? "primary" : "outline"}
+                        icon={Repeat}
+                        onClick={handleSetLoopB}
+                        className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
+                      >
+                        {loopB !== null ? `B: ${formatSecondsClock(loopB)}` : "Lặp A–B"}
+                      </Button>
+                      {loopA !== null || loopB !== null ? (
+                        <Button
+                          variant="outline"
+                          onClick={handleClearLoop}
+                          className="h-9 min-h-9 rounded-lg px-2.5 py-1 text-xs"
+                        >
+                          Tắt lặp
+                        </Button>
+                      ) : null}
+
+                      <div className="flex min-w-36 flex-1 items-center gap-2 sm:ml-auto sm:max-w-44">
+                        <Volume2 className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                        <RangeSlider
+                          ariaLabel="Âm lượng file nhạc nền"
+                          min={0}
+                          max={100}
+                          value={volume}
+                          onChange={setVolume}
+                        />
+                        <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">
+                          {volume}%
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </div>
+
+                  {/* Thanh Ghép trống mẫu + File MP3 & Khớp phách 1 */}
+                  {renderMixOverlayBar()}
+                </>
               )}
             </div>
           ) : null}
@@ -881,18 +1258,18 @@ export function SongBackingPlayer({
               </div>
 
               <Button
-                variant={isMetronomePlaying && guitarEnabled ? "secondary" : "primary"}
-                icon={isMetronomePlaying && guitarEnabled ? Pause : Play}
+                variant={isStandalonePlaying && guitarEnabled ? "secondary" : "primary"}
+                icon={isStandalonePlaying && guitarEnabled ? Pause : Play}
                 onClick={() => {
-                  if (isMetronomePlaying && guitarEnabled) {
-                    onStopMetronome();
+                  if (isStandalonePlaying && guitarEnabled) {
+                    onStopStandaloneMetronome();
                   } else {
                     onStartGuitarWithMetronome();
                   }
                 }}
                 className="shrink-0"
               >
-                {isMetronomePlaying && guitarEnabled
+                {isStandalonePlaying && guitarEnabled
                   ? "Dừng đệm Guitar"
                   : "Bật đệm Guitar + Nhịp"}
               </Button>

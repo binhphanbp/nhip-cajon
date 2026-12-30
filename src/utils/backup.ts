@@ -110,6 +110,13 @@ export function sanitizeSongs(raw: unknown, fallback: SongItem[] = []): SongItem
         keyNote: rawKey === "—" ? "" : rawKey,
         structureNote: typeof item.structureNote === "string" ? item.structureNote.trim() : "",
         referenceUrl: checkedUrl.error ? "" : checkedUrl.value,
+        beatOffsetSec:
+          typeof item.beatOffsetSec === "number" &&
+          Number.isFinite(item.beatOffsetSec) &&
+          item.beatOffsetSec >= 0 &&
+          item.beatOffsetSec <= 3600
+            ? Number(item.beatOffsetSec.toFixed(3))
+            : undefined,
         status:
           item.status === "learning" || item.status === "okay" || item.status === "band-ready"
             ? item.status

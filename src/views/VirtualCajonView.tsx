@@ -16,6 +16,12 @@ import type {
   TimeSignature,
 } from "../types/cajon";
 import { getGuitarProgression } from "../utils/chords";
+import {
+  getNextAbsoluteStepAtMediaTime,
+  getSongGridPositionForStep,
+  mediaSecToAudioCtxTime,
+  readSmoothedMediaSec,
+} from "../utils/songSync";
 import { formatStepCellToken } from "../utils/text";
 import {
   evaluateHitTiming,
@@ -31,7 +37,11 @@ import {
   type CoroWoodSeries,
   type DrumImpact,
 } from "../components/CoroCajonDrum";
-import { SongBackingPlayer, type LocalBackingTrack } from "../components/SongBackingPlayer";
+import {
+  SongBackingPlayer,
+  type LocalBackingTrack,
+  type SongSyncBridge,
+} from "../components/SongBackingPlayer";
 import { Button, cn } from "../components/ui/Button";
 import { RangeSlider } from "../components/ui/RangeSlider";
 import { SegmentedControl } from "../components/ui/SegmentedControl";
@@ -54,6 +64,7 @@ interface VirtualCajonViewProps {
   onSelectLocalBackingTrack: (songId: string, file: File) => void;
   onClearLocalBackingTrack: () => void;
   onUpdateSongUrl: (songId: string, nextUrl: string) => void;
+  onUpdateSongBeatOffset: (songId: string, nextOffsetSec: number | undefined) => void;
   onOpenStudio?: () => void;
   onNotify?: (message: string, detail?: string, tone?: "success" | "info") => void;
   activeSeconds: number;
@@ -139,6 +150,7 @@ export function VirtualCajonView({
   onSelectLocalBackingTrack,
   onClearLocalBackingTrack,
   onUpdateSongUrl,
+  onUpdateSongBeatOffset,
   onOpenStudio,
   onNotify,
   activeSeconds,
@@ -177,8 +189,21 @@ export function VirtualCajonView({
   const [sampleGuideEnabled, setSampleGuideEnabled] = useState(false);
   const [guitarEnabled, setGuitarEnabled] = useState(false);
 
-  // Trạng thái phát đệm & sóng rung trên mặt gỗ
+  // Trạng thái phát đệm độc lập & khóa pha theo nhạc bài hát
   const [isPlaying, setIsPlaying] = useState(false);
+  const [songSyncBridge, setSongSyncBridge] = useState<SongSyncBridge>({
+    mixEnabled: false,
+    mixClickEnabled: false,
+    isBackingPlaying: false,
+    playbackRate: 1,
+    beatOffsetSec: 0,
+    syncEpoch: 0,
+    getSmoothedAnchor: () => null,
+  });
+  const songSyncBridgeRef = useRef(songSyncBridge);
+  songSyncBridgeRef.current = songSyncBridge;
+  const isSongMixActive = songSyncBridge.mixEnabled && songSyncBridge.isBackingPlaying;
+
   const [currentStep, setCurrentStep] = useState(-1);
   const [currentBar, setCurrentBar] = useState(1);
   const [countInBeat, setCountInBeat] = useState(0);
@@ -228,6 +253,7 @@ export function VirtualCajonView({
     heelMuted,
     dynamicLevel,
     isPlaying,
+    isSongMixActive,
   });
 
   stateRef.current = {
@@ -243,6 +269,7 @@ export function VirtualCajonView({
     heelMuted,
     dynamicLevel,
     isPlaying,
+    isSongMixActive,
   };
 
   useEffect(() => {
@@ -463,11 +490,159 @@ export function VirtualCajonView({
     };
   }, [stopAccompaniment]);
 
+  // Bộ lập lịch khóa pha theo nhạc bài (khi bật Ghép trống mẫu + Nhạc trên Trống Coro ảo)
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!isSongMixActive) return;
+
+    const ctx = cajonAudio.ensureContext();
+    let lastScheduledStep: number | null = null;
+    let lastEpoch = -1;
+    let lastPresetId = stateRef.current.preset.id;
+    let lastBpm = stateRef.current.bpm;
+    const syncQueue: Array<{ time: number; step: number; bar: number }> = [];
+
+    const tickSchedule = () => {
+      const bridge = songSyncBridgeRef.current;
+      const st = stateRef.current;
+      const anchor = bridge.getSmoothedAnchor();
+      if (!anchor) return;
+
+      const steps = st.preset.tiers[st.activeTier].steps;
+      const stepsPerBar = steps.length;
+      const ts = st.preset.timeSignature;
+      const nowCtx = ctx.currentTime;
+      const nowMedia = readSmoothedMediaSec(anchor, nowCtx);
+
+      const needReset =
+        lastScheduledStep === null ||
+        bridge.syncEpoch !== lastEpoch ||
+        st.preset.id !== lastPresetId ||
+        st.bpm !== lastBpm;
+
+      if (needReset) {
+        lastEpoch = bridge.syncEpoch;
+        lastPresetId = st.preset.id;
+        lastBpm = st.bpm;
+        syncQueue.length = 0;
+        expectedTargetsRef.current = [];
+        const firstStep = getNextAbsoluteStepAtMediaTime(
+          nowMedia,
+          bridge.beatOffsetSec,
+          st.bpm,
+          ts
+        );
+        lastScheduledStep = firstStep - 1;
+      }
+
+      let guard = 0;
+      while (guard < 16) {
+        guard += 1;
+        const candidateStep = (lastScheduledStep ?? -1) + 1;
+        const pos = getSongGridPositionForStep(
+          candidateStep,
+          bridge.beatOffsetSec,
+          st.bpm,
+          ts,
+          stepsPerBar
+        );
+        const scheduledAudioTime = mediaSecToAudioCtxTime(pos.stepMediaSec, anchor);
+
+        if (scheduledAudioTime > nowCtx + 0.12) break;
+        if (scheduledAudioTime < nowCtx - 0.045) {
+          lastScheduledStep = candidateStep;
+          continue;
+        }
+
+        const triggerAt = Math.max(nowCtx, scheduledAudioTime);
+        const cell = steps[pos.stepInBar];
+        const isBeatStep = ts === "6/8" ? pos.stepInBar % 2 === 0 : pos.stepInBar % 4 === 0;
+
+        if (bridge.mixClickEnabled && isBeatStep) {
+          const isAccent = ts === "6/8" ? pos.stepInBar === 0 || pos.stepInBar === 6 : pos.stepInBar === 0;
+          cajonAudio.triggerClick(triggerAt, isAccent, 0.72);
+        }
+
+        // Trong chế độ Ghép trống mẫu + Nhạc, phát trống mẫu tham khảo rõ ràng để người học nghe & đánh theo
+        if (cell) {
+          const guideVol = (st.padVolume / 100) * 0.65;
+          if (cell.bass > 0) cajonAudio.triggerBass(triggerAt, cell.bass === 2 ? 0.96 : 0.76, guideVol);
+          if (cell.snare > 0) {
+            cajonAudio.triggerSnare(triggerAt, cell.snare === 2 ? 0.96 : 0.76, guideVol, {
+              pan: cell.hand === "R" ? 0.18 : -0.18,
+            });
+          }
+          if (cell.ghost > 0) {
+            cajonAudio.triggerGhost(triggerAt, guideVol, {
+              pan: cell.hand === "R" ? 0.15 : -0.15,
+            });
+          }
+        }
+
+        if (st.hiHatGrooveEnabled) {
+          cajonAudio.triggerHiHatGrooveStep(
+            triggerAt,
+            pos.stepInBar,
+            ts,
+            st.preset.chordFeel,
+            (st.padVolume / 100) * 0.48
+          );
+        }
+
+        if (cell && (cell.bass > 0 || cell.snare > 0 || cell.ghost > 0)) {
+          targetSeqRef.current += 1;
+          expectedTargetsRef.current.push({
+            id: `ts-${targetSeqRef.current}`,
+            time: triggerAt,
+            step: pos.stepInBar,
+            needsBass: cell.bass > 0,
+            needsSnare: cell.snare > 0,
+            needsGhost: cell.ghost > 0,
+            matched: false,
+          });
+          const cutoff = nowCtx - 0.5;
+          if (expectedTargetsRef.current.length > 48) {
+            expectedTargetsRef.current = expectedTargetsRef.current.filter((t) => t.time >= cutoff);
+          }
+        }
+
+        syncQueue.push({ time: triggerAt, step: pos.stepInBar, bar: pos.barNumber });
+        lastScheduledStep = candidateStep;
+      }
+    };
+
+    let rafId = 0;
+    const syncUi = () => {
+      const now = ctx.currentTime;
+      let latest: (typeof syncQueue)[number] | null = null;
+      while (syncQueue.length > 0 && syncQueue[0].time <= now + 0.015) {
+        latest = syncQueue.shift() ?? null;
+      }
+      if (latest) {
+        setCountInBeat(0);
+        setCurrentStep(latest.step);
+        setCurrentBar(latest.bar);
+      }
+      rafId = requestAnimationFrame(syncUi);
+    };
+
+    tickSchedule();
+    const timer = window.setInterval(tickSchedule, 25);
+    rafId = requestAnimationFrame(syncUi);
+
+    return () => {
+      window.clearInterval(timer);
+      cancelAnimationFrame(rafId);
+      expectedTargetsRef.current = [];
+      cajonAudio.stopSustainedVoices();
+      setCurrentStep(-1);
+    };
+  }, [isSongMixActive]);
+
+  useEffect(() => {
+    if (!isPlaying && !isSongMixActive) return;
     const id = window.setInterval(() => onTickSecondRef.current(), 1000);
     return () => window.clearInterval(id);
-  }, [isPlaying]);
+  }, [isPlaying, isSongMixActive]);
 
   const handleTogglePlay = useCallback(() => {
     if (isPlaying) stopAccompaniment();
@@ -535,8 +710,8 @@ export function VirtualCajonView({
       }, 260);
       impactTimersRef.current.add(rmTimer);
 
-      // Chấm độ chuẩn nhịp nếu đang bật đệm
-      if (st.isPlaying && expectedTargetsRef.current.length > 0) {
+      // Chấm độ chuẩn nhịp nếu đang bật đệm độc lập hoặc đang ghép đồng bộ cùng nhạc bài
+      if ((st.isPlaying || st.isSongMixActive) && expectedTargetsRef.current.length > 0) {
         const evaluation = evaluateHitTiming(hitTime, zone, expectedTargetsRef.current);
         if (evaluation.matchedTargetId) {
           const found = expectedTargetsRef.current.find((t) => t.id === evaluation.matchedTargetId);
@@ -637,9 +812,11 @@ export function VirtualCajonView({
 
   const grooveSteps = preset.tiers[activeTier].steps;
   const guidedZones = useMemo(() => {
-    if (!showZoneGuide || !isPlaying || currentStep < 0) return new Set<CajonZoneId>();
+    if (!showZoneGuide || (!isPlaying && !isSongMixActive) || currentStep < 0) {
+      return new Set<CajonZoneId>();
+    }
     return new Set(getSuggestedZonesForCell(grooveSteps[currentStep]));
-  }, [showZoneGuide, isPlaying, currentStep, grooveSteps]);
+  }, [showZoneGuide, isPlaying, isSongMixActive, currentStep, grooveSteps]);
 
   const grooveSelectOptions = useMemo(
     () =>
@@ -664,15 +841,19 @@ export function VirtualCajonView({
         <SongBackingPlayer
           song={activeSong}
           grooveFeel={preset.chordFeel}
+          timeSignature={preset.timeSignature}
+          stepsPerBar={preset.tiers.basic.steps.length}
           currentBpm={bpm}
-          isMetronomePlaying={isPlaying}
+          isStandalonePlaying={isPlaying}
           guitarEnabled={guitarEnabled}
           localTrack={localBackingTrack}
           onSelectLocalTrack={onSelectLocalBackingTrack}
           onClearLocalTrack={onClearLocalBackingTrack}
           onUpdateSongUrl={onUpdateSongUrl}
-          onStopMetronome={stopAccompaniment}
+          onUpdateSongBeatOffset={onUpdateSongBeatOffset}
+          onStopStandaloneMetronome={stopAccompaniment}
           onStartGuitarWithMetronome={handleStartGuitarWithMetronome}
+          onSyncBridgeChange={setSongSyncBridge}
           onDismissSong={onDismissSong}
           onOpenStudio={onOpenStudio}
           onNotify={onNotify}
@@ -756,6 +937,10 @@ export function VirtualCajonView({
               {countInBeat > 0 ? (
                 <span className="rounded-full bg-amber-50 px-2.5 py-1 font-medium text-amber-700 ring-1 ring-inset ring-black/5">
                   Đếm vào: {countInBeat}
+                </span>
+              ) : isSongMixActive ? (
+                <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700 ring-1 ring-inset ring-black/5">
+                  Ô nhịp {currentBar} · Đang ghép theo nhạc &amp; chấm nhịp
                 </span>
               ) : isPlaying ? (
                 <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700 ring-1 ring-inset ring-black/5">

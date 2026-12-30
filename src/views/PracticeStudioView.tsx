@@ -19,6 +19,12 @@ import {
 import { cajonAudio } from "../audio/cajonAudio";
 import { GROOVE_PRESETS } from "../data/grooves";
 import { getGuitarProgression } from "../utils/chords";
+import {
+  getNextAbsoluteStepAtMediaTime,
+  getSongGridPositionForStep,
+  mediaSecToAudioCtxTime,
+  readSmoothedMediaSec,
+} from "../utils/songSync";
 import { formatStepsNotation } from "../utils/text";
 import type {
   GroovePreset,
@@ -29,7 +35,11 @@ import type {
   StudioContextSong,
   TimeSignature,
 } from "../types/cajon";
-import { SongBackingPlayer, type LocalBackingTrack } from "../components/SongBackingPlayer";
+import {
+  SongBackingPlayer,
+  type LocalBackingTrack,
+  type SongSyncBridge,
+} from "../components/SongBackingPlayer";
 import { Button, IconButton, cn } from "../components/ui/Button";
 import { SelectField } from "../components/ui/SelectField";
 import { SegmentedControl } from "../components/ui/SegmentedControl";
@@ -51,6 +61,7 @@ interface PracticeStudioViewProps {
   onSelectLocalBackingTrack: (songId: string, file: File) => void;
   onClearLocalBackingTrack: () => void;
   onUpdateSongUrl: (songId: string, nextUrl: string) => void;
+  onUpdateSongBeatOffset: (songId: string, nextOffsetSec: number | undefined) => void;
   activeSeconds: number;
   onTickSecond: () => void;
   onResetSeconds: () => void;
@@ -111,6 +122,7 @@ export function PracticeStudioView({
   onSelectLocalBackingTrack,
   onClearLocalBackingTrack,
   onUpdateSongUrl,
+  onUpdateSongBeatOffset,
   activeSeconds,
   onTickSecond,
   onResetSeconds,
@@ -186,8 +198,21 @@ export function PracticeStudioView({
     }
   }, [bpm, speedTargetBpm]);
 
-  // Trạng thái phát nhạc
+  // Trạng thái phát nhạc độc lập & trạng thái ghép khóa pha theo nhạc bài hát
   const [isPlaying, setIsPlaying] = useState(false);
+  const [songSyncBridge, setSongSyncBridge] = useState<SongSyncBridge>({
+    mixEnabled: false,
+    mixClickEnabled: false,
+    isBackingPlaying: false,
+    playbackRate: 1,
+    beatOffsetSec: 0,
+    syncEpoch: 0,
+    getSmoothedAnchor: () => null,
+  });
+  const songSyncBridgeRef = useRef(songSyncBridge);
+  songSyncBridgeRef.current = songSyncBridge;
+  const isSongMixActive = songSyncBridge.mixEnabled && songSyncBridge.isBackingPlaying;
+
   const [currentStep, setCurrentStep] = useState<number>(-1);
   const [currentBarDisplay, setCurrentBarDisplay] = useState(1);
   const [countInBeatDisplay, setCountInBeatDisplay] = useState<number>(0);
@@ -195,10 +220,10 @@ export function PracticeStudioView({
   const [playingTierDisplay, setPlayingTierDisplay] = useState<GrooveTierKey>(activeTier);
 
   useEffect(() => {
-    if (!isPlaying) {
+    if (!isPlaying && !isSongMixActive) {
       setPlayingTierDisplay(activeTier);
     }
-  }, [activeTier, isPlaying]);
+  }, [activeTier, isPlaying, isSongMixActive]);
 
   // Tap tempo
   const tapTimesRef = useRef<number[]>([]);
@@ -512,14 +537,160 @@ export function PracticeStudioView({
     };
   }, [stopPlayback]);
 
-  // Đếm giây tập thực tế khi đang phát
+  // Bộ lập lịch khóa pha theo nhạc bài (khi bật Ghép trống mẫu + Nhạc trong SongBackingPlayer)
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!isSongMixActive) return;
+
+    const ctx = cajonAudio.ensureContext();
+    let lastScheduledStep: number | null = null;
+    let lastEpoch = -1;
+    let lastPresetId = schedulerStateRef.current.preset.id;
+    let lastBpm = schedulerStateRef.current.bpm;
+    const syncQueue: Array<{
+      time: number;
+      step: number;
+      bar: number;
+      tierPlaying: GrooveTierKey;
+    }> = [];
+
+    const tickSchedule = () => {
+      const bridge = songSyncBridgeRef.current;
+      const state = schedulerStateRef.current;
+      const anchor = bridge.getSmoothedAnchor();
+      if (!anchor) return;
+
+      const ts = state.preset.timeSignature;
+      const stepsPerBar = state.preset.tiers.basic.steps.length;
+      const nowCtx = ctx.currentTime;
+      const nowMedia = readSmoothedMediaSec(anchor, nowCtx);
+
+      const needReset =
+        lastScheduledStep === null ||
+        bridge.syncEpoch !== lastEpoch ||
+        state.preset.id !== lastPresetId ||
+        state.bpm !== lastBpm;
+
+      if (needReset) {
+        lastEpoch = bridge.syncEpoch;
+        lastPresetId = state.preset.id;
+        lastBpm = state.bpm;
+        syncQueue.length = 0;
+        const firstStep = getNextAbsoluteStepAtMediaTime(
+          nowMedia,
+          bridge.beatOffsetSec,
+          state.bpm,
+          ts
+        );
+        lastScheduledStep = firstStep - 1;
+      }
+
+      let guard = 0;
+      while (guard < 16) {
+        guard += 1;
+        const candidateStep = (lastScheduledStep ?? -1) + 1;
+        const pos = getSongGridPositionForStep(
+          candidateStep,
+          bridge.beatOffsetSec,
+          state.bpm,
+          ts,
+          stepsPerBar
+        );
+        const scheduledAudioTime = mediaSecToAudioCtxTime(pos.stepMediaSec, anchor);
+
+        if (scheduledAudioTime > nowCtx + 0.11) {
+          break;
+        }
+        if (scheduledAudioTime < nowCtx - 0.045) {
+          lastScheduledStep = candidateStep;
+          continue;
+        }
+
+        const triggerAt = Math.max(nowCtx, scheduledAudioTime);
+        const useFillNow = state.autoFill3Plus1 && pos.barIndex === 3;
+        const playingTier: GrooveTierKey = useFillNow ? "fill" : state.activeTier;
+        const barSteps = useFillNow
+          ? state.preset.tiers.fill.steps
+          : state.isCustomPattern
+            ? state.editableSteps
+            : state.preset.tiers[playingTier].steps;
+        const cell = barSteps[pos.stepInBar] ?? { bass: 0, snare: 0, ghost: 0, hand: "" };
+
+        const isBeatStep = ts === "6/8" ? pos.stepInBar % 2 === 0 : pos.stepInBar % 4 === 0;
+        if (bridge.mixClickEnabled && isBeatStep) {
+          const isAccent = ts === "6/8" ? pos.stepInBar === 0 || pos.stepInBar === 6 : pos.stepInBar === 0;
+          cajonAudio.triggerClick(triggerAt, isAccent, state.clickVolume / 100);
+        }
+
+        if (state.cajonEnabled) {
+          const cVol = state.cajonVolume / 100;
+          if (cell.bass > 0) {
+            cajonAudio.triggerBass(triggerAt, cell.bass === 2 ? 1.05 : 0.78, cVol);
+          }
+          if (cell.snare > 0) {
+            cajonAudio.triggerSnare(triggerAt, cell.snare === 2 ? 1.05 : 0.78, cVol);
+          }
+          if (cell.ghost > 0) {
+            cajonAudio.triggerGhost(triggerAt, cVol);
+          }
+        }
+
+        if (state.hiHatEnabled) {
+          cajonAudio.triggerHiHatGrooveStep(
+            triggerAt,
+            pos.stepInBar,
+            ts,
+            state.preset.chordFeel,
+            (state.cajonVolume / 100) * 0.48
+          );
+        }
+
+        syncQueue.push({
+          time: triggerAt,
+          step: pos.stepInBar,
+          bar: pos.barNumber,
+          tierPlaying: playingTier,
+        });
+        lastScheduledStep = candidateStep;
+      }
+    };
+
+    let rafId = 0;
+    const syncUi = () => {
+      const now = ctx.currentTime;
+      let latest: (typeof syncQueue)[number] | null = null;
+      while (syncQueue.length > 0 && syncQueue[0].time <= now + 0.015) {
+        latest = syncQueue.shift() ?? null;
+      }
+      if (latest) {
+        setCountInBeatDisplay(0);
+        setIsInGapBar(false);
+        setCurrentStep(latest.step);
+        setCurrentBarDisplay(latest.bar);
+        setPlayingTierDisplay(latest.tierPlaying);
+      }
+      rafId = requestAnimationFrame(syncUi);
+    };
+
+    tickSchedule();
+    const timer = window.setInterval(tickSchedule, 25);
+    rafId = requestAnimationFrame(syncUi);
+
+    return () => {
+      window.clearInterval(timer);
+      cancelAnimationFrame(rafId);
+      cajonAudio.stopSustainedVoices();
+      setCurrentStep(-1);
+    };
+  }, [isSongMixActive]);
+
+  // Đếm giây tập thực tế khi đang phát (độc lập hoặc ghép theo nhạc bài)
+  useEffect(() => {
+    if (!isPlaying && !isSongMixActive) return;
     const id = window.setInterval(() => {
       onTickSecondRef.current();
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isPlaying]);
+  }, [isPlaying, isSongMixActive]);
 
   const handleTogglePlay = useCallback(() => {
     if (isPlaying) stopPlayback();
@@ -823,11 +994,11 @@ export function PracticeStudioView({
   };
 
   const displayedSteps = useMemo(() => {
-    if (autoFill3Plus1 && isPlaying && playingTierDisplay === "fill") {
+    if (autoFill3Plus1 && (isPlaying || isSongMixActive) && playingTierDisplay === "fill") {
       return preset.tiers.fill.steps;
     }
     return editableSteps;
-  }, [autoFill3Plus1, editableSteps, isPlaying, playingTierDisplay, preset]);
+  }, [autoFill3Plus1, editableSteps, isPlaying, isSongMixActive, playingTierDisplay, preset]);
 
   const grooveSelectOptions = useMemo(
     () =>
@@ -1182,15 +1353,19 @@ export function PracticeStudioView({
         <SongBackingPlayer
           song={activeSong}
           grooveFeel={preset.chordFeel}
+          timeSignature={preset.timeSignature}
+          stepsPerBar={preset.tiers.basic.steps.length}
           currentBpm={bpm}
-          isMetronomePlaying={isPlaying}
+          isStandalonePlaying={isPlaying}
           guitarEnabled={guitarEnabled}
           localTrack={localBackingTrack}
           onSelectLocalTrack={onSelectLocalBackingTrack}
           onClearLocalTrack={onClearLocalBackingTrack}
           onUpdateSongUrl={onUpdateSongUrl}
-          onStopMetronome={stopPlayback}
+          onUpdateSongBeatOffset={onUpdateSongBeatOffset}
+          onStopStandaloneMetronome={stopPlayback}
           onStartGuitarWithMetronome={handleStartGuitarWithMetronome}
+          onSyncBridgeChange={setSongSyncBridge}
           onDismissSong={onDismissSong}
           onOpenVirtualCajon={onOpenVirtualCajon}
           onNotify={onNotify}
@@ -1295,6 +1470,10 @@ export function PracticeStudioView({
             {countInBeatDisplay > 0 ? (
               <span className="rounded-full bg-amber-50 px-2.5 py-1 font-medium text-amber-700 ring-1 ring-inset ring-black/5">
                 Đếm vào: {countInBeatDisplay}
+              </span>
+            ) : isSongMixActive ? (
+              <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700 ring-1 ring-inset ring-black/5">
+                Ô nhịp {currentBarDisplay} · Đang ghép theo nhạc ({Math.round(bpm * songSyncBridge.playbackRate)} BPM)
               </span>
             ) : isPlaying ? (
               <span
@@ -1435,10 +1614,14 @@ export function PracticeStudioView({
               ? formatStepsNotation(displayedSteps, notationMode)
               : notationMode === "coro"
                 ? preset.tiers[
-                    autoFill3Plus1 && isPlaying && playingTierDisplay === "fill" ? "fill" : activeTier
+                    autoFill3Plus1 && (isPlaying || isSongMixActive) && playingTierDisplay === "fill"
+                      ? "fill"
+                      : activeTier
                   ].coroText
                 : preset.tiers[
-                    autoFill3Plus1 && isPlaying && playingTierDisplay === "fill" ? "fill" : activeTier
+                    autoFill3Plus1 && (isPlaying || isSongMixActive) && playingTierDisplay === "fill"
+                      ? "fill"
+                      : activeTier
                   ].vocalText}
           </p>
           <p className="text-pretty">{preset.coroTip}</p>
