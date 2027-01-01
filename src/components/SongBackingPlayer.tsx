@@ -689,9 +689,21 @@ export function SongBackingPlayer({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 self-start">
+          {!panelOpen && isBackingPlaying && sourceMode !== "guitar" ? (
+            <button
+              type="button"
+              onClick={toggleBackingPlay}
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground outline-hidden transition-colors hover:bg-primary-hover"
+            >
+              <Pause className="size-3.5" aria-hidden="true" />
+              Tạm dừng nhạc
+            </button>
+          ) : null}
+
           <button
             type="button"
             aria-expanded={panelOpen}
+            aria-controls="song-backing-panel"
             onClick={() => setPanelOpen((prev) => !prev)}
             className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-xs font-medium text-foreground outline-hidden transition-colors hover:bg-button-hover"
           >
@@ -738,9 +750,17 @@ export function SongBackingPlayer({
         </div>
       </div>
 
-      {/* Khu vực trình phát nhạc nền tích hợp (3 nguồn chuẩn nhạc công) */}
-      {panelOpen ? (
-        <div className="mt-4 space-y-3 border-t border-border pt-4">
+      {/* Khu vực trình phát nhạc nền tích hợp (3 nguồn chuẩn nhạc công — đóng/mở mượt giữ mạch nhạc, luật I30) */}
+      <div
+        id="song-backing-panel"
+        inert={!panelOpen}
+        className={cn(
+          "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+          panelOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="mt-4 space-y-3 border-t border-border pt-4">
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <SegmentedControl<BackingSourceMode>
               ariaLabel="Chọn nguồn nhạc nền tập cùng bài hát"
@@ -786,6 +806,7 @@ export function SongBackingPlayer({
                       <YouTubeLessonPlayer
                         ref={ytRef}
                         videoId={parsedYoutube.videoId}
+                        context="song"
                         initialPositionSec={0}
                         playbackRate={numericSpeed}
                         volume={volume}
@@ -975,7 +996,7 @@ export function SongBackingPlayer({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label
                       htmlFor="song-yt-url"
-                      className="text-xs font-medium text-foreground"
+                      className="w-fit cursor-pointer text-xs font-medium text-foreground"
                     >
                       Dán link YouTube (bản gốc, Acoustic Guitar không trống hoặc Karaoke)
                     </label>
@@ -1277,7 +1298,7 @@ export function SongBackingPlayer({
                   </p>
                 </div>
                 <p className="mt-1 text-xs text-pretty text-muted">
-                  Khớp tuyệt đối {currentBpm} BPM với Click, Gap Click và Tự ghép 3+1 Câu báo — dùng khi muốn tập tách nhịp thật chắc trước khi ráp nhạc gốc.
+                  Khớp tuyệt đối {currentBpm} BPM với Click, Gap Click và Tự ghép 3+1 Câu báo, dùng khi muốn tập tách nhịp thật chắc trước khi ráp nhạc gốc.
                 </p>
               </div>
 
@@ -1299,8 +1320,9 @@ export function SongBackingPlayer({
               </Button>
             </div>
           ) : null}
+          </div>
         </div>
-      ) : null}
+      </div>
     </section>
   );
 }

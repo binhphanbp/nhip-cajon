@@ -137,18 +137,23 @@ export function SelectField({
       });
     }
 
-    // Chớp thanh cuộn 1 lần nếu danh sách tràn (luật I18)
-    const listEl = listRef.current;
-    let timer: number | undefined;
-    if (listEl && listEl.scrollHeight > listEl.clientHeight) {
-      listEl.classList.add("is-scrolling");
-      timer = window.setTimeout(() => listEl.classList.remove("is-scrolling"), 1000);
-    }
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
-      if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [isOpen, searchable]);
+
+  // Chớp thanh cuộn 1 lần nếu danh sách tràn, kể cả ở lần mở đầu tiên sau khi portal mount (luật I18)
+  useEffect(() => {
+    if (!isOpen || !isMounted) return;
+    const listEl = listRef.current;
+    if (!listEl || listEl.scrollHeight <= listEl.clientHeight) return;
+    listEl.classList.add("is-scrolling");
+    const timer = window.setTimeout(() => listEl.classList.remove("is-scrolling"), 1000);
+    return () => {
+      window.clearTimeout(timer);
+      listEl.classList.remove("is-scrolling");
+    };
+  }, [isOpen, isMounted]);
 
   useEffect(() => {
     if (!isOpen) return;

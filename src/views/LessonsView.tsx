@@ -594,7 +594,7 @@ export function LessonsView({
                     value={noteText}
                     onChange={(e) => setNoteText(e.target.value)}
                     placeholder="Ví dụ: Đảo tay R-L-R-L câu báo vào điệp khúc..."
-                    className="h-11 min-w-0 flex-1 rounded-xl border border-border-strong bg-surface px-3 text-base text-foreground outline-hidden transition-colors placeholder:text-muted focus:border-focus focus:ring-3 focus:ring-focus md:h-10 md:text-sm"
+                    className="h-11 min-w-0 flex-1 rounded-xl border border-border-strong bg-surface px-3 text-base text-foreground outline-hidden transition-colors placeholder:text-muted focus:border-focus focus:ring-2 focus:ring-focus md:h-10 md:text-sm"
                   />
                   <Button
                     type="submit"
@@ -676,7 +676,7 @@ export function LessonsView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm tên bài giảng, điệu trống..."
-                className="h-11 w-full rounded-xl border border-border-strong bg-surface pr-9 pl-9 text-base text-foreground outline-hidden transition-colors placeholder:text-muted focus:border-focus focus:ring-3 focus:ring-focus md:h-10 md:text-sm [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                className="h-11 w-full rounded-xl border border-border-strong bg-surface pr-9 pl-9 text-base text-foreground outline-hidden transition-colors placeholder:text-muted focus:border-focus focus:ring-2 focus:ring-focus md:h-10 md:text-sm [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
               />
               {searchQuery ? (
                 <button
@@ -1177,7 +1177,7 @@ function LessonImportModal({
             />
 
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-xs">
-              <label htmlFor="imp-chapter" className="shrink-0 text-xs font-medium text-foreground">
+              <label htmlFor="imp-chapter" className="w-fit shrink-0 cursor-pointer text-xs font-medium text-foreground">
                 Chương:
               </label>
               <input
@@ -1186,14 +1186,14 @@ function LessonImportModal({
                 value={chapterInput}
                 onChange={(e) => setChapterInput(e.target.value)}
                 placeholder="Ví dụ: Chặng 1 · Cơ bản"
-                className="h-10 min-w-0 flex-1 rounded-xl border border-border-strong bg-surface px-3 text-base text-foreground outline-hidden focus:border-focus focus:ring-3 focus:ring-focus md:h-9 md:text-xs"
+                className="h-10 min-w-0 flex-1 rounded-xl border border-border-strong bg-surface px-3 text-base text-foreground outline-hidden focus:border-focus focus:ring-2 focus:ring-focus md:h-9 md:text-xs"
               />
             </div>
           </div>
 
           {mode === "playlist" ? (
             <div className="space-y-2.5">
-              <label htmlFor="imp-playlist-url" className="block text-sm font-medium text-foreground">
+              <label htmlFor="imp-playlist-url" className="block w-fit cursor-pointer text-sm font-medium text-foreground">
                 Đường dẫn Playlist YouTube (Unlisted / Public)
               </label>
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -1205,7 +1205,7 @@ function LessonImportModal({
                   value={playlistInput}
                   onChange={(e) => setPlaylistInput(e.target.value)}
                   placeholder="https://www.youtube.com/playlist?list=PL..."
-                  className="h-11 min-w-0 flex-1 rounded-xl border border-border-strong bg-surface px-3 text-base text-foreground outline-hidden placeholder:text-muted focus:border-focus focus:ring-3 focus:ring-focus md:h-10 md:text-sm"
+                  className="h-11 min-w-0 flex-1 rounded-xl border border-border-strong bg-surface px-3 text-base text-foreground outline-hidden placeholder:text-muted focus:border-focus focus:ring-2 focus:ring-focus md:h-10 md:text-sm"
                 />
                 <Button
                   variant="primary"
@@ -1228,7 +1228,7 @@ function LessonImportModal({
             </div>
           ) : (
             <div className="space-y-2.5">
-              <label htmlFor="imp-bulk-text" className="block text-sm font-medium text-foreground">
+              <label htmlFor="imp-bulk-text" className="block w-fit cursor-pointer text-sm font-medium text-foreground">
                 Dán danh sách link (mỗi dòng 1 bài, có thể kèm tên dạng <code className="font-mono text-xs">Tên bài | link</code>)
               </label>
               <textarea
@@ -1237,7 +1237,7 @@ function LessonImportModal({
                 value={bulkInput}
                 onChange={(e) => setBulkInput(e.target.value)}
                 placeholder={"Bài 1 - Tư thế & Pop cơ bản | https://youtu.be/...\nhttps://www.youtube.com/watch?v=...\nhttps://drive.google.com/file/d/.../view"}
-                className="w-full rounded-xl border border-border-strong bg-surface p-3 font-mono text-base text-foreground outline-hidden placeholder:text-muted focus:border-focus focus:ring-3 focus:ring-focus md:text-xs"
+                className="w-full rounded-xl border border-border-strong bg-surface p-3 font-mono text-base text-foreground outline-hidden placeholder:text-muted focus:border-focus focus:ring-2 focus:ring-focus md:text-xs"
               />
               <div className="flex justify-end">
                 <Button
@@ -1495,7 +1495,7 @@ function LessonFormModal({
 
         <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="lf-url" className="block text-sm font-medium text-foreground">
+            <label htmlFor="lf-url" className="block w-fit cursor-pointer text-sm font-medium text-foreground">
               Link video (YouTube Unlisted hoặc Google Drive)
             </label>
             <div className="flex gap-2">
@@ -1510,7 +1510,12 @@ function LessonFormModal({
                   setErrors((p) => ({ ...p, url: undefined }));
                 }}
                 placeholder="https://youtu.be/... hoặc https://www.youtube.com/watch?v=..."
-                className="h-11 min-w-0 flex-1 rounded-xl border border-border-strong bg-surface px-3 text-base text-foreground outline-hidden placeholder:text-muted focus:border-focus focus:ring-3 focus:ring-focus md:h-10 md:text-sm"
+                className={cn(
+                  "h-11 min-w-0 flex-1 rounded-xl border bg-surface px-3 text-base text-foreground outline-hidden placeholder:text-muted md:h-10 md:text-sm",
+                  errors.url
+                    ? "border-red-500 focus:ring-2 focus:ring-red-500/10"
+                    : "border-border-strong focus:border-focus focus:ring-2 focus:ring-focus"
+                )}
               />
               <Button
                 type="button"
@@ -1526,7 +1531,7 @@ function LessonFormModal({
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="lf-title" className="block text-sm font-medium text-foreground">
+            <label htmlFor="lf-title" className="block w-fit cursor-pointer text-sm font-medium text-foreground">
               Tên bài giảng
             </label>
             <input
@@ -1538,13 +1543,18 @@ function LessonFormModal({
                 setErrors((p) => ({ ...p, title: undefined }));
               }}
               placeholder="Ví dụ: Buổi 2 – Điệu Pop & Biến thể Ghost Note"
-              className="h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-base text-foreground outline-hidden placeholder:text-muted focus:border-focus focus:ring-3 focus:ring-focus md:h-10 md:text-sm"
+              className={cn(
+                "h-11 w-full rounded-xl border bg-surface px-3 text-base text-foreground outline-hidden placeholder:text-muted md:h-10 md:text-sm",
+                errors.title
+                  ? "border-red-500 focus:ring-2 focus:ring-red-500/10"
+                  : "border-border-strong focus:border-focus focus:ring-2 focus:ring-focus"
+              )}
             />
             {errors.title ? <p className="text-xs text-rose-700">{errors.title}</p> : null}
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="lf-chapter" className="block text-sm font-medium text-foreground">
+            <label htmlFor="lf-chapter" className="block w-fit cursor-pointer text-sm font-medium text-foreground">
               Chương / Nhóm bài
             </label>
             <input
@@ -1553,7 +1563,7 @@ function LessonFormModal({
               value={chapterInput}
               onChange={(e) => setChapterInput(e.target.value)}
               placeholder="Ví dụ: Chặng 1 · Nền tảng Coro"
-              className="h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-base text-foreground outline-hidden placeholder:text-muted focus:border-focus focus:ring-3 focus:ring-focus md:h-10 md:text-sm"
+              className="h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-base text-foreground outline-hidden placeholder:text-muted focus:border-focus focus:ring-2 focus:ring-focus md:h-10 md:text-sm"
             />
           </div>
 
@@ -1572,7 +1582,7 @@ function LessonFormModal({
             />
 
             <div className="space-y-1.5">
-              <label htmlFor="lf-bpm" className="block text-sm font-medium text-foreground">
+              <label htmlFor="lf-bpm" className="block w-fit cursor-pointer text-sm font-medium text-foreground">
                 BPM
               </label>
               <input
@@ -1582,7 +1592,12 @@ function LessonFormModal({
                 max={180}
                 value={bpmInput}
                 onChange={(e) => setBpmInput(e.target.value)}
-                className="h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-base tabular-nums text-foreground outline-hidden focus:border-focus focus:ring-3 focus:ring-focus md:h-10 md:text-sm"
+                className={cn(
+                  "h-11 w-full rounded-xl border bg-surface px-3 text-base tabular-nums text-foreground outline-hidden md:h-10 md:text-sm",
+                  errors.bpm
+                    ? "border-red-500 focus:ring-2 focus:ring-red-500/10"
+                    : "border-border-strong focus:border-focus focus:ring-2 focus:ring-focus"
+                )}
               />
               {errors.bpm ? <p className="text-xs text-rose-700">{errors.bpm}</p> : null}
             </div>

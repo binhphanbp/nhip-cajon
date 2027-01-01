@@ -207,6 +207,7 @@ interface YouTubeLessonPlayerProps {
   initialPositionSec: number;
   playbackRate: number;
   volume?: number;
+  context?: "lesson" | "song";
   loopA: number | null;
   loopB: number | null;
   loopEnabled: boolean;
@@ -223,6 +224,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
       initialPositionSec,
       playbackRate,
       volume = 100,
+      context = "lesson",
       loopA,
       loopB,
       loopEnabled,
@@ -246,6 +248,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
     const latestPropsRef = useRef({
       playbackRate,
       volume,
+      context,
       loopA,
       loopB,
       loopEnabled,
@@ -256,6 +259,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
     latestPropsRef.current = {
       playbackRate,
       volume,
+      context,
       loopA,
       loopB,
       loopEnabled,
@@ -413,13 +417,20 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
               },
               onError: (e) => {
                 if (cancelled) return;
+                pendingPlayRef.current = false;
+                latestPropsRef.current.onPlayStateChange?.(false);
+                const isSongCtx = latestPropsRef.current.context === "song";
                 if (e.data === 101 || e.data === 150) {
                   setPlayerError(
-                    "Video này đang bị tắt quyền nhúng trên YouTube. Hãy vào YouTube Studio bật 'Cho phép nhúng' và để chế độ Không công khai (Unlisted)."
+                    isSongCtx
+                      ? "Video nhạc này đang bị chủ kênh tắt quyền nhúng trên web. Hãy bấm 'Đổi link Beat' sang bản Acoustic khác hoặc mở trực tiếp trên YouTube."
+                      : "Video này đang bị tắt quyền nhúng trên YouTube. Hãy vào YouTube Studio bật 'Cho phép nhúng' và để chế độ Không công khai (Unlisted)."
                   );
                 } else if (e.data === 100) {
                   setPlayerError(
-                    "Không tìm thấy video hoặc video đang để Riêng tư (Private). Đổi sang Không công khai (Unlisted) để xem trên web."
+                    isSongCtx
+                      ? "Không tìm thấy video nhạc này hoặc video đã bị ẩn. Hãy bấm 'Đổi link Beat' sang link YouTube khác."
+                      : "Không tìm thấy video hoặc video đang để Riêng tư (Private). Đổi sang Không công khai (Unlisted) để xem trên web."
                   );
                 } else {
                   setPlayerError("Không phát được video YouTube này. Hãy kiểm tra lại đường dẫn.");
@@ -476,6 +487,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
 
       return () => {
         cancelled = true;
+        pendingPlayRef.current = false;
         const p = playerRef.current;
         if (p && readyRef.current && loadedVideoIdRef.current) {
           try {
@@ -487,6 +499,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
             // Ignore
           }
         }
+        latestPropsRef.current.onPlayStateChange?.(false);
         readyRef.current = false;
         if (pollTimer !== null) window.clearInterval(pollTimer);
         try {
