@@ -3,6 +3,7 @@ import { Compass, Disc3, Drum, ListMusic, Music2, PlaySquare } from "lucide-reac
 import { cajonAudio } from "./audio/cajonAudio";
 import { CORO_SYLLABUS_SESSIONS } from "./data/curriculum";
 import { GROOVE_PRESETS } from "./data/grooves";
+import { ROADMAP_STAGES } from "./data/roadmap";
 import { DEFAULT_SONGS } from "./data/songs";
 import { useLocalStorageState } from "./hooks/useLocalStorageState";
 import type {
@@ -555,10 +556,15 @@ export function App() {
     setCompletedSyllabusIds([]);
     setSessionLogs([]);
     setActiveSong(null);
+    setStudioLaunchRequest(null);
+    handleClearLocalBackingTrack();
     notify("Đã đặt lại toàn bộ dữ liệu gốc");
   };
 
-  const solidGroovesCount = Object.values(masteryMap).filter((v) => v === "solid").length;
+  const totalRoadmapTasks = useMemo(
+    () => ROADMAP_STAGES.reduce((acc, s) => acc + s.tasks.length, 0),
+    []
+  );
   const completedLessonsCount = lessons.filter((l) => l.completed).length;
 
   const getCountForNav = (id: TabId): string | null => {
@@ -569,7 +575,7 @@ export function App() {
     }
     if (id === "grooves") return `${GROOVE_PRESETS.length}`;
     if (id === "songs") return `${songs.length}`;
-    if (id === "roadmap") return `${solidGroovesCount}/${GROOVE_PRESETS.length}`;
+    if (id === "roadmap") return `${completedTaskIds.length}/${totalRoadmapTasks}`;
     return null;
   };
 

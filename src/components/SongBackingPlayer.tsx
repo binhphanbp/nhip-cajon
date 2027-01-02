@@ -152,6 +152,8 @@ export function SongBackingPlayer({
   const [speed, setSpeed] = useState<BackingSpeed>("1");
   const [volume, setVolume] = useState(78);
   const [currentSec, setCurrentSec] = useState(0);
+  const currentSecRef = useRef(0);
+  currentSecRef.current = currentSec;
   const [durationSec, setDurationSec] = useState(0);
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
@@ -309,7 +311,10 @@ export function SongBackingPlayer({
       setIsBackingPlaying(playing);
       if (playing) {
         onStopStandaloneMetronome();
-        const observed = ytRef.current?.getCurrentTime() ?? currentSec;
+        if (mixWithGroove) {
+          cajonAudio.ensureContext();
+        }
+        const observed = ytRef.current?.getCurrentTime() ?? currentSecRef.current;
         const ctxTime = cajonAudio.getCurrentTime();
         mediaAnchorRef.current = {
           mediaSec: observed,
@@ -321,7 +326,7 @@ export function SongBackingPlayer({
         mediaAnchorRef.current = null;
       }
     },
-    [onStopStandaloneMetronome, currentSec, numericSpeed, bumpSyncEpoch]
+    [onStopStandaloneMetronome, mixWithGroove, numericSpeed, bumpSyncEpoch]
   );
 
   const handleYtTimeUpdate = useCallback(
@@ -985,7 +990,7 @@ export function SongBackingPlayer({
                         href={song.referenceUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 font-medium text-foreground hover:bg-button-hover"
+                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 font-medium text-foreground outline-hidden hover:bg-button-hover"
                       >
                         <ExternalLink className="size-3.5" aria-hidden="true" />
                         Mở nhạc mẫu
@@ -1004,7 +1009,7 @@ export function SongBackingPlayer({
                       href={acousticSearchUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-primary outline-hidden hover:underline"
                     >
                       <Search className="size-3.5" aria-hidden="true" />
                       Tìm bản Acoustic / Beat trên YouTube
@@ -1101,6 +1106,9 @@ export function SongBackingPlayer({
                       onPlay={(e) => {
                         setIsBackingPlaying(true);
                         onStopStandaloneMetronome();
+                        if (mixWithGroove) {
+                          cajonAudio.ensureContext();
+                        }
                         mediaAnchorRef.current = {
                           mediaSec: e.currentTarget.currentTime,
                           audioCtxSec: cajonAudio.getCurrentTime(),
@@ -1115,6 +1123,15 @@ export function SongBackingPlayer({
                       onEnded={() => {
                         setIsBackingPlaying(false);
                         mediaAnchorRef.current = null;
+                      }}
+                      onError={() => {
+                        setIsBackingPlaying(false);
+                        mediaAnchorRef.current = null;
+                        onNotify?.(
+                          "Không phát được file âm thanh này",
+                          "Hãy kiểm tra định dạng MP3 / WAV / M4A hoặc chọn file khác.",
+                          "info"
+                        );
                       }}
                       onTimeUpdate={(e) => {
                         const curr = e.currentTarget.currentTime;
@@ -1235,6 +1252,11 @@ export function SongBackingPlayer({
                           { value: "1.15", label: "1.15x" },
                         ]}
                       />
+                      {speed !== "1" ? (
+                        <span className="text-xs tabular-nums text-muted">
+                          ~{effectiveBpm} BPM
+                        </span>
+                      ) : null}
 
                       <Button
                         variant={loopA !== null ? "secondary" : "outline"}

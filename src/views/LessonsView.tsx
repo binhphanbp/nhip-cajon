@@ -353,6 +353,28 @@ export function LessonsView({
     [syllabusPart]
   );
 
+  // Tự dừng tiếng nghe thử giáo trình khi thu gọn thẻ, đổi lọc, mở modal hoặc chuyển sang kho video
+  useEffect(() => {
+    if (!previewingSessionId) return;
+    if (
+      subTab !== "syllabus" ||
+      importModalOpen ||
+      formModalOpen ||
+      expandedSyllabusId !== previewingSessionId ||
+      !filteredSyllabus.some((s) => s.id === previewingSessionId)
+    ) {
+      stopSyllabusPreview();
+    }
+  }, [
+    previewingSessionId,
+    subTab,
+    importModalOpen,
+    formModalOpen,
+    expandedSyllabusId,
+    filteredSyllabus,
+    stopSyllabusPreview,
+  ]);
+
   const findMatchingPersonalVideo = useCallback(
     (session: CoroSyllabusSession): VideoLesson | undefined => {
       const exactTitle = lessons.find(
