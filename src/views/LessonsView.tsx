@@ -4,8 +4,10 @@ import {
   ArrowDown,
   ArrowUp,
   BookmarkPlus,
+  BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
   Circle,
   Disc3,
   Drum,
@@ -23,9 +25,10 @@ import {
   Video,
   X,
 } from "lucide-react";
+import { CORO_SYLLABUS_SESSIONS, type CoroSyllabusSession } from "../data/curriculum";
 import { GROOVE_PRESETS } from "../data/grooves";
 import { useModalDialog } from "../hooks/useModalDialog";
-import type { VideoLesson } from "../types/cajon";
+import type { GrooveTierKey, VideoLesson } from "../types/cajon";
 import { matchesVietnameseQuery } from "../utils/text";
 import {
   extractYouTubePlaylistId,
@@ -44,17 +47,32 @@ import {
 } from "../components/YouTubeLessonPlayer";
 import { Button, cn } from "../components/ui/Button";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { HorizontalScrollRow } from "../components/ui/HorizontalScrollRow";
 import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { SelectField } from "../components/ui/SelectField";
 import { StatusBadge } from "../components/ui/StatusBadge";
 
+interface LessonPrefillDraft {
+  title: string;
+  chapter: string;
+  grooveId?: string;
+  bpm?: number;
+}
+
 interface LessonsViewProps {
   lessons: VideoLesson[];
+  completedSyllabusIds: string[];
+  onToggleSyllabus: (sessionId: string) => void;
   onAddLessons: (newLessons: VideoLesson[]) => void;
   onUpdateLesson: (lesson: VideoLesson) => void;
   onDeleteLesson: (lessonId: string) => void;
   onSwapLessons: (sourceId: string, targetId: string) => void;
-  onPracticeLesson: (grooveId: string, bpm: number, targetTab: "studio" | "virtual") => void;
+  onPracticeLesson: (
+    grooveId: string,
+    bpm: number,
+    targetTab: "studio" | "virtual",
+    tier?: GrooveTierKey
+  ) => void;
   onNotify: (title: string, detail?: string, tone?: "success" | "info") => void;
 }
 
@@ -74,8 +92,21 @@ interface PreviewImportItem {
   alreadyExists: boolean;
 }
 
+type LessonsSubTab = "syllabus" | "videos";
+type SyllabusPartFilter = "all" | CoroSyllabusSession["part"];
+
+const SYLLABUS_PARTS: Array<{ id: SyllabusPartFilter; label: string }> = [
+  { id: "all", label: "Tất cả (12 buổi)" },
+  { id: "part-1", label: "HP1 · Nền tảng & Cổ tay" },
+  { id: "part-2", label: "HP2 · Điệu 4/4 & Câu báo" },
+  { id: "part-3", label: "HP3 · 6/8, 3/4 & Latin" },
+  { id: "part-4", label: "HP4 · Đi Band thực chiến" },
+];
+
 export function LessonsView({
   lessons,
+  completedSyllabusIds,
+  onToggleSyllabus,
   onAddLessons,
   onUpdateLesson,
   onDeleteLesson,
@@ -83,6 +114,15 @@ export function LessonsView({
   onPracticeLesson,
   onNotify,
 }: LessonsViewProps) {
+  const [subTab, setSubTab] = useState<LessonsSubTab>(() =>
+    lessons.length > 0 ? "videos" : "syllabus"
+  );
+  const [syllabusPart, setSyllabusPart] = useState<SyllabusPartFilter>("all");
+  const [expandedSyllabusId, setExpandedSyllabusId] = useState<string>(
+    () => CORO_SYLLABUS_SESSIONS[0]?.id ?? ""
+  );
+  const [formPrefill, setFormPrefill] = useState<LessonPrefillDraft | null>(null);
+
   const [selectedLessonId, setSelectedLessonId] = useState<string>(() => lessons[0]?.id ?? "");
   const [searchQuery, setSearchQuery] = useState("");
   const [chapterFilter, setChapterFilter] = useState<string>("all");
@@ -242,67 +282,326 @@ export function LessonsView({
     ? GROOVE_PRESETS.find((g) => g.id === activeLesson.grooveId)
     : undefined;
 
+  const filteredSyllabus = useMemo(
+    () =>
+      syllabusPart === "all"
+        ? CORO_SYLLABUS_SESSIONS
+        : CORO_SYLLABUS_SESSIONS.filter((s) => s.part === syllabusPart),
+    [syllabusPart]
+  );
+
+  const findMatchingPersonalVideo = useCallback(
+    (session: CoroSyllabusSession): VideoLesson | undefined => {
+      const exactTitle = lessons.find(
+        (l) =>
+          matchesVietnameseQuery(l.title, `buoi ${session.sessionNumber}`) ||
+          matchesVietnameseQuery(l.title, session.title.slice(0, 18))
+      );
+      if (exactTitle) return exactTitle;
+      return lessons.find((l) => l.grooveId === session.drill.grooveId);
+    },
+    [lessons]
+  );
+
+  const activeProgressDone =
+    subTab === "videos" ? completedCount : completedSyllabusIds.length;
+  const activeProgressTotal =
+    subTab === "videos" ? lessons.length : CORO_SYLLABUS_SESSIONS.length;
+
   return (
     <div className="space-y-4">
-      {/* Thanh tổng quan tiến độ khóa học & nút nạp bài giảng */}
+      {/* Thanh tổng quan giáo trình & nút nạp video cá nhân */}
       <section className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold text-balance text-foreground">
-                Giáo trình Video Coro Cajon cá nhân
+                Giáo trình Coro Cajon &amp; Kho Video cá nhân
               </h2>
               <StatusBadge
-                tone={lessons.length > 0 && completedCount === lessons.length ? "success" : "neutral"}
+                tone={
+                  activeProgressTotal > 0 && activeProgressDone === activeProgressTotal
+                    ? "success"
+                    : "neutral"
+                }
                 label={
-                  lessons.length > 0
-                    ? `Đã học ${completedCount}/${lessons.length} bài`
-                    : "Chưa nạp bài giảng"
+                  subTab === "videos"
+                    ? lessons.length > 0
+                      ? `Video: ${completedCount}/${lessons.length} bài`
+                      : "Chưa nạp video"
+                    : `Giáo trình: ${completedSyllabusIds.length}/${CORO_SYLLABUS_SESSIONS.length} buổi`
                 }
               />
             </div>
             <p className="mt-1 text-xs text-pretty text-muted">
-              Phát trực tiếp video YouTube Không công khai (Unlisted) không tốn ổ cứng, hỗ trợ làm chậm 0.5x, lặp đoạn A–B và ghi chú mốc giây.
+              Học bài bản theo 12 buổi chuẩn Coro Cajon (nhạc lý chia phách, cổ tay, 13 điệu, đi Band) và gắn trực tiếp kho video YouTube Unlisted của riêng bạn.
             </p>
           </div>
 
-          {lessons.length > 0 ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button
-                variant="primary"
-                icon={ListPlus}
-                onClick={() => setImportModalOpen(true)}
-              >
-                Nhập Playlist / Link
-              </Button>
-              <Button
-                variant="outline"
-                icon={Plus}
-                onClick={() => {
-                  setEditingLesson(null);
-                  setFormModalOpen(true);
-                }}
-              >
-                Thêm 1 bài
-              </Button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              icon={ListPlus}
+              onClick={() => setImportModalOpen(true)}
+            >
+              Nhập Playlist / Link
+            </Button>
+            <Button
+              variant="outline"
+              icon={Plus}
+              onClick={() => {
+                setEditingLesson(null);
+                setFormPrefill(null);
+                setFormModalOpen(true);
+              }}
+            >
+              Thêm 1 bài
+            </Button>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-col gap-3 border-t border-border pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <SegmentedControl<LessonsSubTab>
+            ariaLabel="Chọn chế độ xem Bài giảng Coro"
+            value={subTab}
+            onChange={setSubTab}
+            options={[
+              {
+                value: "syllabus",
+                label: `Giáo trình chuẩn (${CORO_SYLLABUS_SESSIONS.length})`,
+              },
+              {
+                value: "videos",
+                label: `Video của bạn (${lessons.length})`,
+              },
+            ]}
+          />
+
+          {activeProgressTotal > 0 ? (
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:max-w-xs">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-background">
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-300"
+                  style={{
+                    width: `${Math.round((activeProgressDone / Math.max(1, activeProgressTotal)) * 100)}%`,
+                  }}
+                />
+              </div>
+              <span className="shrink-0 text-xs font-medium tabular-nums text-muted">
+                {Math.round((activeProgressDone / Math.max(1, activeProgressTotal)) * 100)}%
+              </span>
             </div>
           ) : null}
         </div>
-
-        {lessons.length > 0 ? (
-          <div className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-background">
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-300"
-              style={{
-                width: `${Math.round((completedCount / Math.max(1, lessons.length)) * 100)}%`,
-              }}
-            />
-          </div>
-        ) : null}
       </section>
 
-      {/* Khối chính: Trình phát luyện nhạc cụ (trái) & Danh sách bài giảng (phải) */}
-      {lessons.length === 0 ? (
+      {/* CHẾ ĐỘ 1: GIÁO TRÌNH CHUẨN 12 BUỔI CORO CAJON */}
+      {subTab === "syllabus" ? (
+        <div className="space-y-3">
+          <HorizontalScrollRow>
+            {SYLLABUS_PARTS.map((part) => {
+              const isActive = syllabusPart === part.id;
+              return (
+                <button
+                  key={part.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    setSyllabusPart(part.id);
+                    const firstInPart =
+                      part.id === "all"
+                        ? CORO_SYLLABUS_SESSIONS[0]
+                        : CORO_SYLLABUS_SESSIONS.find((s) => s.part === part.id);
+                    if (firstInPart) setExpandedSyllabusId(firstInPart.id);
+                  }}
+                  className={cn(
+                    "h-9 shrink-0 cursor-pointer rounded-full px-3.5 text-xs font-medium outline-hidden transition-colors sm:text-sm",
+                    isActive
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-foreground/5 text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
+                  )}
+                >
+                  {part.label}
+                </button>
+              );
+            })}
+          </HorizontalScrollRow>
+
+          <div className="overflow-hidden rounded-2xl border border-border bg-surface divide-y divide-border">
+            {filteredSyllabus.map((session) => {
+              const isDone = completedSyllabusIds.includes(session.id);
+              const isExpanded = expandedSyllabusId === session.id;
+              const matchedVideo = findMatchingPersonalVideo(session);
+              const panelId = `syl-panel-${session.id}`;
+
+              return (
+                <article key={session.id}>
+                  <div className="flex items-center gap-2 px-4 py-3.5 sm:px-5">
+                    <button
+                      type="button"
+                      aria-label={
+                        isDone
+                          ? `Bỏ đánh dấu hoàn thành Buổi ${session.sessionNumber}`
+                          : `Đánh dấu hoàn thành Buổi ${session.sessionNumber}`
+                      }
+                      aria-pressed={isDone}
+                      onClick={() => onToggleSyllabus(session.id)}
+                      className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted outline-hidden transition-colors hover:bg-item-hover hover:text-primary"
+                    >
+                      {isDone ? (
+                        <CheckCircle2 className="size-5 text-emerald-600" aria-hidden="true" />
+                      ) : (
+                        <Circle className="size-5" aria-hidden="true" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      aria-controls={panelId}
+                      onClick={() =>
+                        setExpandedSyllabusId((prev) => (prev === session.id ? "" : session.id))
+                      }
+                      className="group flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 text-left outline-hidden"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-md bg-primary-light px-2 py-0.5 font-mono text-xs font-semibold text-primary">
+                            Buổi {session.sessionNumber}
+                          </span>
+                          <span className="text-xs text-muted">{session.partLabel}</span>
+                          <span className="text-xs tabular-nums text-muted">
+                            · {session.durationMin} phút
+                          </span>
+                        </div>
+                        <h3
+                          className={cn(
+                            "mt-1 text-sm font-semibold text-pretty sm:text-base",
+                            isDone ? "text-muted line-through" : "text-foreground"
+                          )}
+                        >
+                          {session.title}
+                        </h3>
+                      </div>
+
+                      <ChevronDown
+                        className={cn(
+                          "size-4 shrink-0 text-muted transition-transform duration-200 group-hover:text-foreground motion-reduce:transition-none",
+                          isExpanded && "rotate-180"
+                        )}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+
+                  {/* Nội dung chi tiết buổi học trượt mượt (luật I30) */}
+                  <div
+                    id={panelId}
+                    inert={!isExpanded}
+                    className={cn(
+                      "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+                      isExpanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+                    )}
+                  >
+                    <div className="min-h-0 overflow-hidden">
+                      <div className="space-y-3 px-4 pb-4 sm:px-5 sm:pl-14">
+                        <p className="text-sm text-pretty text-foreground/85">{session.summary}</p>
+
+                        <div className="rounded-xl bg-background p-3.5">
+                          <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                            <BookOpen className="size-3.5 text-primary" aria-hidden="true" />
+                            Kiến thức trọng tâm &amp; Cách tập
+                          </p>
+                          <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-foreground/85">
+                            {session.theoryPoints.map((pt, idx) => (
+                              <li key={idx} className="flex items-start gap-2">
+                                <span
+                                  className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary"
+                                  aria-hidden="true"
+                                />
+                                <span className="text-pretty">{pt}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <p className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-pretty text-amber-900">
+                          <span className="font-semibold">Lỗi hay gặp:</span>{" "}
+                          {session.commonMistake}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <Button
+                            variant="primary"
+                            icon={Disc3}
+                            className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
+                            onClick={() =>
+                              onPracticeLesson(
+                                session.drill.grooveId,
+                                session.drill.bpm,
+                                "studio",
+                                session.drill.tier
+                              )
+                            }
+                          >
+                            {session.drill.label}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            icon={Drum}
+                            className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
+                            onClick={() =>
+                              onPracticeLesson(
+                                session.drill.grooveId,
+                                session.drill.bpm,
+                                "virtual",
+                                session.drill.tier
+                              )
+                            }
+                          >
+                            Gõ trên Trống ảo
+                          </Button>
+                          {matchedVideo ? (
+                            <Button
+                              variant="outline"
+                              icon={Play}
+                              className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
+                              onClick={() => {
+                                setSelectedLessonId(matchedVideo.id);
+                                setSubTab("videos");
+                              }}
+                            >
+                              Mở video của bạn
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="outline"
+                              icon={Video}
+                              className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
+                              onClick={() => {
+                                setEditingLesson(null);
+                                setFormPrefill({
+                                  title: `Buổi ${session.sessionNumber} - ${session.title}`,
+                                  chapter: session.partLabel,
+                                  grooveId: session.drill.grooveId,
+                                  bpm: session.drill.bpm,
+                                });
+                                setFormModalOpen(true);
+                              }}
+                            >
+                              Gắn video Coro
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      ) : lessons.length === 0 ? (
         <section className="rounded-2xl border border-border bg-surface p-6 sm:p-8">
           <div className="mx-auto max-w-2xl text-center">
             <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-primary-light text-primary">
@@ -349,6 +648,7 @@ export function LessonsView({
                 icon={Plus}
                 onClick={() => {
                   setEditingLesson(null);
+                  setFormPrefill(null);
                   setFormModalOpen(true);
                 }}
               >
@@ -888,8 +1188,9 @@ export function LessonsView({
         onClose={() => setImportModalOpen(false)}
         onConfirmImport={(imported) => {
           onAddLessons(imported);
-          if (imported.length > 0 && !activeLesson) {
-            setSelectedLessonId(imported[0].id);
+          if (imported.length > 0) {
+            if (!activeLesson) setSelectedLessonId(imported[0].id);
+            setSubTab("videos");
           }
           setImportModalOpen(false);
           onNotify(
@@ -903,6 +1204,7 @@ export function LessonsView({
       <LessonFormModal
         open={formModalOpen}
         initialLesson={editingLesson}
+        prefillDraft={formPrefill}
         existingKeys={
           new Set(
             lessons
@@ -913,6 +1215,7 @@ export function LessonsView({
         onClose={() => {
           setFormModalOpen(false);
           setEditingLesson(null);
+          setFormPrefill(null);
         }}
         onSave={(saved) => {
           if (editingLesson) {
@@ -921,10 +1224,12 @@ export function LessonsView({
           } else {
             onAddLessons([saved]);
             setSelectedLessonId(saved.id);
+            setSubTab("videos");
             onNotify("Đã thêm bài giảng mới", saved.title);
           }
           setFormModalOpen(false);
           setEditingLesson(null);
+          setFormPrefill(null);
         }}
       />
 
@@ -1340,12 +1645,14 @@ function LessonImportModal({
 function LessonFormModal({
   open,
   initialLesson,
+  prefillDraft,
   existingKeys,
   onClose,
   onSave,
 }: {
   open: boolean;
   initialLesson: VideoLesson | null;
+  prefillDraft: LessonPrefillDraft | null;
   existingKeys: Set<string>;
   onClose: () => void;
   onSave: (lesson: VideoLesson) => void;
@@ -1371,6 +1678,12 @@ function LessonFormModal({
       setChapterInput(initialLesson.chapter);
       setGrooveId(initialLesson.grooveId ?? "");
       setBpmInput(String(initialLesson.bpm ?? 88));
+    } else if (prefillDraft) {
+      setUrlInput("");
+      setTitleInput(prefillDraft.title);
+      setChapterInput(prefillDraft.chapter);
+      setGrooveId(prefillDraft.grooveId ?? "");
+      setBpmInput(String(prefillDraft.bpm ?? 88));
     } else {
       setUrlInput("");
       setTitleInput("");
@@ -1378,7 +1691,7 @@ function LessonFormModal({
       setGrooveId("");
       setBpmInput("88");
     }
-  }, [open, initialLesson]);
+  }, [open, initialLesson, prefillDraft]);
 
   const grooveOptions = useMemo(
     () => [

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Compass, Disc3, Drum, ListMusic, Music2, PlaySquare } from "lucide-react";
 import { cajonAudio } from "./audio/cajonAudio";
+import { CORO_SYLLABUS_SESSIONS } from "./data/curriculum";
 import { GROOVE_PRESETS } from "./data/grooves";
 import { DEFAULT_SONGS } from "./data/songs";
 import { useLocalStorageState } from "./hooks/useLocalStorageState";
@@ -17,6 +18,7 @@ import type {
 import {
   parseAndSanitizeBackup,
   sanitizeBpm,
+  sanitizeCompletedSyllabusIds,
   sanitizeCompletedTaskIds,
   sanitizeGrooveId,
   sanitizeLessons,
@@ -110,6 +112,7 @@ const sanitizeSongsState = (raw: unknown) => sanitizeSongs(raw, DEFAULT_SONGS);
 const sanitizeLessonsState = (raw: unknown) => sanitizeLessons(raw, []);
 const sanitizeTasksState = (raw: unknown) =>
   sanitizeCompletedTaskIds(raw, DEFAULT_COMPLETED_TASKS);
+const sanitizeSyllabusState = (raw: unknown) => sanitizeCompletedSyllabusIds(raw, []);
 const sanitizeLogsState = (raw: unknown) => sanitizeSessionLogs(raw, []);
 
 export function App() {
@@ -183,6 +186,11 @@ export function App() {
     DEFAULT_COMPLETED_TASKS,
     sanitizeTasksState
   );
+  const [completedSyllabusIds, setCompletedSyllabusIds] = useLocalStorageState<string[]>(
+    "cajon_syllabus_done_v1",
+    [],
+    sanitizeSyllabusState
+  );
   const [sessionLogs, setSessionLogs] = useLocalStorageState<PracticeSessionLog[]>(
     "cajon_session_logs",
     [],
@@ -197,20 +205,63 @@ export function App() {
   const [activeSeconds, setActiveSeconds] = useState(0);
   const [toast, setToast] = useState<ToastState | null>(null);
 
-  // Tự bổ sung link YouTube mẫu đã kiểm duyệt cho 12 bài mặc định nếu người dùng cũ đang lưu link trống
+  // Tự bổ sung link YouTube mẫu & chuẩn hoá 1 lần metadata bài mặc định v1 -> v2 (không đè bài người dùng tự thêm/sửa)
   useEffect(() => {
-    const defaultUrlById = new Map(
-      DEFAULT_SONGS.filter((s) => s.referenceUrl).map((s) => [s.id, s.referenceUrl])
-    );
+    const defaultById = new Map(DEFAULT_SONGS.map((s) => [s.id, s]));
+    const alreadyMigratedV2 = (() => {
+      try {
+        return window.localStorage.getItem("cajon_songs_migrated_v2") === "1";
+      } catch {
+        return true;
+      }
+    })();
+
     setSongs((prev) => {
       let changed = false;
       const next = prev.map((song) => {
-        if (!song.referenceUrl && defaultUrlById.has(song.id)) {
+        const fresh = defaultById.get(song.id);
+        if (!fresh) return song;
+
+        if (!alreadyMigratedV2) {
+          // Chuẩn hoá các bài mặc định cũ chưa bị chỉnh sửa (ví dụ: Nhật Ký Của Mẹ sai nhịp 3/4 -> Em Dạo Này, Diễm Xưa sai 6/8 -> Hạ Trắng)
+          const isOldV1Entry =
+            (song.id === "song-4" && song.title.startsWith("Diễm Xưa") && song.grooveId === "slow-rock-68") ||
+            (song.id === "song-9" && song.title === "Nhật Ký Của Mẹ" && song.grooveId === "valse-34") ||
+            (song.id === "song-2" && song.keyNote === "G trưởng") ||
+            (song.id === "song-3" && song.keyNote === "F trưởng") ||
+            (song.id === "song-5" && song.keyNote === "A thứ") ||
+            (song.id === "song-6" && song.bpm === 72) ||
+            (song.id === "song-11" && song.keyNote === "D trưởng") ||
+            (song.id === "song-12" && song.keyNote === "C# thứ");
+          if (isOldV1Entry) {
+            changed = true;
+            return { ...fresh, status: song.status };
+          }
+        }
+
+        if (!song.referenceUrl && fresh.referenceUrl) {
           changed = true;
-          return { ...song, referenceUrl: defaultUrlById.get(song.id)! };
+          return { ...song, referenceUrl: fresh.referenceUrl };
         }
         return song;
       });
+
+      if (!alreadyMigratedV2) {
+        const existingIds = new Set(next.map((s) => s.id));
+        for (const extraId of ["song-13", "song-14"]) {
+          const extra = defaultById.get(extraId);
+          if (extra && !existingIds.has(extraId)) {
+            next.push(extra);
+            changed = true;
+          }
+        }
+        try {
+          window.localStorage.setItem("cajon_songs_migrated_v2", "1");
+        } catch {
+          // Ignore storage quota issues
+        }
+      }
+
       return changed ? next : prev;
     });
   }, [setSongs]);
@@ -363,11 +414,12 @@ export function App() {
   const handlePracticeLesson = (
     grooveId: string,
     nextBpm: number,
-    targetTab: "studio" | "virtual"
+    targetTab: "studio" | "virtual",
+    tier: GrooveTierKey = "basic"
   ) => {
     setSelectedGrooveId(grooveId);
     setBpm(nextBpm);
-    setActiveTier("basic");
+    setActiveTier(tier);
     setActiveSong(null);
     navigateTab(targetTab);
     const found = GROOVE_PRESETS.find((g) => g.id === grooveId);
@@ -405,6 +457,7 @@ export function App() {
       songs,
       lessons,
       completedTaskIds,
+      completedSyllabusIds,
       sessionLogs,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -440,6 +493,9 @@ export function App() {
     if (data.completedTaskIds) {
       setCompletedTaskIds(data.completedTaskIds);
     }
+    if (data.completedSyllabusIds) {
+      setCompletedSyllabusIds(data.completedSyllabusIds);
+    }
     if (data.sessionLogs) {
       setSessionLogs(data.sessionLogs);
     }
@@ -452,6 +508,7 @@ export function App() {
     setSongs(DEFAULT_SONGS);
     setLessons([]);
     setCompletedTaskIds(["s1-posture"]);
+    setCompletedSyllabusIds([]);
     setSessionLogs([]);
     setActiveSong(null);
     notify("Đã đặt lại toàn bộ dữ liệu gốc");
@@ -461,7 +518,11 @@ export function App() {
   const completedLessonsCount = lessons.filter((l) => l.completed).length;
 
   const getCountForNav = (id: TabId): string | null => {
-    if (id === "lessons" && lessons.length > 0) return `${completedLessonsCount}/${lessons.length}`;
+    if (id === "lessons") {
+      return lessons.length > 0
+        ? `${completedLessonsCount}/${lessons.length}`
+        : `${completedSyllabusIds.length}/${CORO_SYLLABUS_SESSIONS.length}`;
+    }
     if (id === "grooves") return `${GROOVE_PRESETS.length}`;
     if (id === "songs") return `${songs.length}`;
     if (id === "roadmap") return `${solidGroovesCount}/${GROOVE_PRESETS.length}`;
@@ -627,6 +688,14 @@ export function App() {
           {activeTab === "lessons" ? (
             <LessonsView
               lessons={lessons}
+              completedSyllabusIds={completedSyllabusIds}
+              onToggleSyllabus={(sessionId) =>
+                setCompletedSyllabusIds((prev) =>
+                  prev.includes(sessionId)
+                    ? prev.filter((id) => id !== sessionId)
+                    : [...prev, sessionId]
+                )
+              }
               onAddLessons={(newItems) =>
                 setLessons((prev) => {
                   const existingKeys = new Set(prev.map((l) => `${l.source}:${l.videoId}`));
@@ -737,8 +806,8 @@ export function App() {
                 )
               }
               sessionLogs={sessionLogs}
-              onOpenDrillInStudio={(grooveId, nextBpm) =>
-                handleSendToStudio(grooveId, "basic", nextBpm)
+              onOpenDrillInStudio={(grooveId, nextBpm, tier = "basic") =>
+                handleSendToStudio(grooveId, tier, nextBpm)
               }
               onExportBackup={handleExportBackup}
               onImportBackup={handleImportBackup}

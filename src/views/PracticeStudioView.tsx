@@ -17,6 +17,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { cajonAudio } from "../audio/cajonAudio";
+import { CORO_WARMUP_DRILLS, type CoroWarmupDrill } from "../data/curriculum";
 import { GROOVE_PRESETS } from "../data/grooves";
 import { getGuitarProgression } from "../utils/chords";
 import {
@@ -182,6 +183,7 @@ export function PracticeStudioView({
   useEffect(() => {
     setEditableSteps(cloneSteps(preset.tiers[activeTier].steps));
     setIsCustomPattern(false);
+    setActiveWarmupId(null);
   }, [preset, activeTier]);
 
   // Đặt lại vị trí nhịp & đích Speed Trainer khi chuyển sang điệu khác
@@ -875,7 +877,26 @@ export function PracticeStudioView({
   const resetPatternToPreset = () => {
     setEditableSteps(cloneSteps(preset.tiers[activeTier].steps));
     setIsCustomPattern(false);
+    setActiveWarmupId(null);
     onNotify("Đã khôi phục mẫu gốc", `${preset.shortName} · ${activeTier === "basic" ? "Mẫu gốc" : activeTier === "variation" ? "Biến thể" : "Câu báo"}`);
+  };
+
+  const [activeWarmupId, setActiveWarmupId] = useState<string | null>(null);
+
+  const handleLoadWarmupDrill = (drill: CoroWarmupDrill) => {
+    if (preset.timeSignature !== "4/4") {
+      onSelectGroove("pop-basic");
+    }
+    onChangeBpm(drill.recommendedBpm);
+    setAutoFill3Plus1(false);
+    setShowSticking(true);
+    setActiveWarmupId(drill.id);
+    // Chờ 1 microtask nếu vừa đổi sang điệu 4/4 để không bị effect preset ghi đè lưới
+    requestAnimationFrame(() => {
+      setEditableSteps(cloneSteps(drill.steps));
+      setIsCustomPattern(true);
+    });
+    onNotify(`Đã nạp bài khởi động: ${drill.name}`, `${drill.recommendedBpm} BPM · ${drill.stickingHint}`, "success");
   };
 
   // Ghi âm tự kiểm bằng MediaRecorder
@@ -1668,13 +1689,13 @@ export function PracticeStudioView({
         </div>
       </section>
 
-      {/* Khối 3: Bảng trộn âm thanh & Bài tập Cứng tay đi Band */}
+      {/* Khối 3: Bố cục 2x2 cân xứng — Bộ trộn âm thanh · Bài tập đi Band · Ghi âm · Khởi động Cổ tay & Phiên tập */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Cột trái: Trộn âm & Luyện Band */}
+        {/* Ô 1 (Trái trên): Bộ trộn âm thanh & Mặt trống nhanh */}
         <section className="flex flex-col rounded-2xl border border-border bg-surface p-4 sm:p-5">
-          <header className="mb-4 flex items-center justify-between gap-2">
+          <header className="mb-3 flex items-center justify-between gap-2">
             <h2 className="min-w-0 text-base font-semibold text-balance text-foreground">
-              Âm thanh &amp; Bài tập đi Band
+              Bộ trộn âm thanh
             </h2>
             <Button
               variant="outline"
@@ -1723,23 +1744,6 @@ export function PracticeStudioView({
               ) : null}
             </div>
 
-            {/* Tiếng Hi-Hat Cymbal đi band */}
-            <div className="flex items-center justify-between gap-4 py-3">
-              <div className="min-w-0">
-                <p id="lbl-hihat-groove" className="text-sm font-medium text-pretty text-foreground">
-                  Hi-Hat Cymbal đi band
-                </p>
-                <p className="mt-0.5 text-xs text-pretty text-muted">
-                  Bật thêm lá Hi-Hat kim loại giữ phách cùng Kick và Snare (tắt để nghe thuần Cajon mộc).
-                </p>
-              </div>
-              <SwitchControl
-                checked={hiHatEnabled}
-                onChange={setHiHatEnabled}
-                labelledBy="lbl-hihat-groove"
-              />
-            </div>
-
             {/* Tiếng Click đếm nhịp */}
             <div className="flex flex-col gap-2 py-3">
               <div className="flex items-center justify-between gap-4">
@@ -1775,25 +1779,25 @@ export function PracticeStudioView({
               ) : null}
             </div>
 
-            {/* Đếm trước 1 ô nhịp (Count-in) */}
+            {/* Tiếng Hi-Hat Cymbal đi band */}
             <div className="flex items-center justify-between gap-4 py-3">
               <div className="min-w-0">
-                <p id="lbl-count-in" className="text-sm font-medium text-pretty text-foreground">
-                  Đếm trước 1 ô nhịp (Count-in)
+                <p id="lbl-hihat-groove" className="text-sm font-medium text-pretty text-foreground">
+                  Hi-Hat Cymbal đi band
                 </p>
                 <p className="mt-0.5 text-xs text-pretty text-muted">
-                  Nghe {getCountInCount(preset.timeSignature)} tiếng đếm đầu để chuẩn bị tay trước khi vào nhịp chính.
+                  Bật thêm lá Hi-Hat kim loại giữ phách cùng Kick và Snare (tắt để nghe thuần Cajon mộc).
                 </p>
               </div>
               <SwitchControl
-                checked={countInEnabled}
-                onChange={setCountInEnabled}
-                labelledBy="lbl-count-in"
+                checked={hiHatEnabled}
+                onChange={setHiHatEnabled}
+                labelledBy="lbl-hihat-groove"
               />
             </div>
 
             {/* Đệm Guitar mẫu */}
-            <div className="flex items-center justify-between gap-4 py-3">
+            <div className="flex items-center justify-between gap-4 pt-3">
               <div className="min-w-0">
                 <p id="lbl-guitar" className="text-sm font-medium text-pretty text-foreground">
                   Nhạc đệm Guitar Acoustic mẫu
@@ -1807,111 +1811,6 @@ export function PracticeStudioView({
                 onChange={setGuitarEnabled}
                 labelledBy="lbl-guitar"
               />
-            </div>
-
-            {/* Gap Click */}
-            <div className="flex flex-col gap-2.5 py-3">
-              <div className="flex items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <p id="lbl-gap-click" className="text-sm font-medium text-pretty text-foreground">
-                    Gap Click (Luyện đồng hồ nhịp ngầm)
-                  </p>
-                  <p className="mt-0.5 text-xs text-pretty text-muted">
-                    Tắt tiếng đệm ở ô cuối để tự giữ nhịp và kiểm tra độ khớp khi vào lại phách 1.
-                  </p>
-                </div>
-                <SwitchControl
-                  checked={gapClickEnabled}
-                  onChange={setGapClickEnabled}
-                  labelledBy="lbl-gap-click"
-                />
-              </div>
-              {gapClickEnabled ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <SegmentedControl<"3-1" | "2-2">
-                    ariaLabel="Chu kỳ tắt Click"
-                    value={gapMode}
-                    onChange={setGapMode}
-                    options={[
-                      { value: "3-1", label: "3 ô có · 1 ô tắt" },
-                      { value: "2-2", label: "2 ô có · 2 ô tắt" },
-                    ]}
-                  />
-                </div>
-              ) : null}
-            </div>
-
-            {/* Tăng tốc tự động */}
-            <div className="flex flex-col gap-2.5 pt-3">
-              <div className="flex items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <p id="lbl-speed-trainer" className="text-sm font-medium text-foreground">
-                    Tăng BPM tự động (Speed Trainer)
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted">
-                    Tăng nhẹ tốc độ sau mỗi 4 ô nhịp để cổ tay dẻo và bền sức hơn.
-                  </p>
-                </div>
-                <SwitchControl
-                  checked={speedTrainerEnabled}
-                  onChange={setSpeedTrainerEnabled}
-                  labelledBy="lbl-speed-trainer"
-                />
-              </div>
-              {speedTrainerEnabled ? (
-                <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <div className="flex items-center gap-2 text-muted">
-                    <span>Mỗi 4 ô tăng</span>
-                    <SegmentedControl<"2" | "3" | "5">
-                      ariaLabel="Bước tăng BPM tự động"
-                      value={String(speedStepBpm) as "2" | "3" | "5"}
-                      onChange={(v) => setSpeedStepBpm(Number(v))}
-                      options={[
-                        { value: "2", label: "+2" },
-                        { value: "3", label: "+3" },
-                        { value: "5", label: "+5" },
-                      ]}
-                    />
-                  </div>
-                  <label className="flex w-fit cursor-pointer items-center gap-1.5 text-muted">
-                    Đích
-                    <input
-                      type="number"
-                      min={bpm}
-                      max={180}
-                      value={speedTargetInput}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        setSpeedTargetInput(raw);
-                        const parsed = Number.parseInt(raw, 10);
-                        if (Number.isFinite(parsed) && parsed >= bpm && parsed <= 180) {
-                          setSpeedTargetBpm(parsed);
-                        }
-                      }}
-                      onBlur={() => {
-                        const parsed = Number.parseInt(speedTargetInput, 10);
-                        const clamped = Number.isFinite(parsed)
-                          ? Math.max(bpm, Math.min(180, parsed))
-                          : Math.max(bpm, speedTargetBpm);
-                        setSpeedTargetBpm(clamped);
-                        setSpeedTargetInput(String(clamped));
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          const parsed = Number.parseInt(speedTargetInput, 10);
-                          const clamped = Number.isFinite(parsed)
-                            ? Math.max(bpm, Math.min(180, parsed))
-                            : Math.max(bpm, speedTargetBpm);
-                          setSpeedTargetBpm(clamped);
-                          setSpeedTargetInput(String(clamped));
-                        }
-                      }}
-                      className="h-9 w-16 rounded-lg border border-border-strong bg-surface px-2 text-base font-medium tabular-nums text-foreground outline-hidden focus:border-focus focus:ring-2 focus:ring-focus md:text-xs"
-                    />
-                    BPM
-                  </label>
-                </div>
-              ) : null}
             </div>
           </div>
 
@@ -2009,9 +1908,177 @@ export function PracticeStudioView({
           </div>
         </section>
 
-        {/* Cột phải: Ghi âm tự nghe lại & Lưu thời gian tập */}
-        <div className="flex flex-col gap-4">
-          <section className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
+        {/* Ô 2 (Phải trên): Bài tập Cứng tay & Đi Band + Khởi động Cổ tay Coro */}
+        <section className="flex flex-col rounded-2xl border border-border bg-surface p-4 sm:p-5">
+          <header className="mb-3">
+            <h2 className="text-base font-semibold text-balance text-foreground">
+              Bài tập Cứng tay &amp; Đi Band
+            </h2>
+            <p className="mt-0.5 text-xs text-pretty text-muted">
+              Rèn đồng hồ nhịp ngầm, sức bền cổ tay và khởi động 3 phút trước khi ghép bài hát.
+            </p>
+          </header>
+
+          <div className="divide-y divide-border">
+            {/* Đếm trước 1 ô nhịp (Count-in) */}
+            <div className="flex items-center justify-between gap-4 py-3 first:pt-0">
+              <div className="min-w-0">
+                <p id="lbl-count-in" className="text-sm font-medium text-pretty text-foreground">
+                  Đếm trước 1 ô nhịp (Count-in)
+                </p>
+                <p className="mt-0.5 text-xs text-pretty text-muted">
+                  Nghe {getCountInCount(preset.timeSignature)} tiếng đếm đầu để chuẩn bị tay trước khi vào nhịp chính.
+                </p>
+              </div>
+              <SwitchControl
+                checked={countInEnabled}
+                onChange={setCountInEnabled}
+                labelledBy="lbl-count-in"
+              />
+            </div>
+
+            {/* Gap Click */}
+            <div className="flex flex-col gap-2.5 py-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p id="lbl-gap-click" className="text-sm font-medium text-pretty text-foreground">
+                    Gap Click (Luyện đồng hồ nhịp ngầm)
+                  </p>
+                  <p className="mt-0.5 text-xs text-pretty text-muted">
+                    Tắt tiếng đệm ở ô cuối để tự giữ nhịp và kiểm tra độ khớp khi vào lại phách 1.
+                  </p>
+                </div>
+                <SwitchControl
+                  checked={gapClickEnabled}
+                  onChange={setGapClickEnabled}
+                  labelledBy="lbl-gap-click"
+                />
+              </div>
+              {gapClickEnabled ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <SegmentedControl<"3-1" | "2-2">
+                    ariaLabel="Chu kỳ tắt Click"
+                    value={gapMode}
+                    onChange={setGapMode}
+                    options={[
+                      { value: "3-1", label: "3 ô có · 1 ô tắt" },
+                      { value: "2-2", label: "2 ô có · 2 ô tắt" },
+                    ]}
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {/* Tăng tốc tự động */}
+            <div className="flex flex-col gap-2.5 py-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p id="lbl-speed-trainer" className="text-sm font-medium text-foreground">
+                    Tăng BPM tự động (Speed Trainer)
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    Tăng nhẹ tốc độ sau mỗi 4 ô nhịp để cổ tay dẻo và bền sức hơn.
+                  </p>
+                </div>
+                <SwitchControl
+                  checked={speedTrainerEnabled}
+                  onChange={setSpeedTrainerEnabled}
+                  labelledBy="lbl-speed-trainer"
+                />
+              </div>
+              {speedTrainerEnabled ? (
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <div className="flex items-center gap-2 text-muted">
+                    <span>Mỗi 4 ô tăng</span>
+                    <SegmentedControl<"2" | "3" | "5">
+                      ariaLabel="Bước tăng BPM tự động"
+                      value={String(speedStepBpm) as "2" | "3" | "5"}
+                      onChange={(v) => setSpeedStepBpm(Number(v))}
+                      options={[
+                        { value: "2", label: "+2" },
+                        { value: "3", label: "+3" },
+                        { value: "5", label: "+5" },
+                      ]}
+                    />
+                  </div>
+                  <label className="flex w-fit cursor-pointer items-center gap-1.5 text-muted">
+                    Đích
+                    <input
+                      type="number"
+                      min={bpm}
+                      max={180}
+                      value={speedTargetInput}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setSpeedTargetInput(raw);
+                        const parsed = Number.parseInt(raw, 10);
+                        if (Number.isFinite(parsed) && parsed >= bpm && parsed <= 180) {
+                          setSpeedTargetBpm(parsed);
+                        }
+                      }}
+                      onBlur={() => {
+                        const parsed = Number.parseInt(speedTargetInput, 10);
+                        const clamped = Number.isFinite(parsed)
+                          ? Math.max(bpm, Math.min(180, parsed))
+                          : Math.max(bpm, speedTargetBpm);
+                        setSpeedTargetBpm(clamped);
+                        setSpeedTargetInput(String(clamped));
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          const parsed = Number.parseInt(speedTargetInput, 10);
+                          const clamped = Number.isFinite(parsed)
+                            ? Math.max(bpm, Math.min(180, parsed))
+                            : Math.max(bpm, speedTargetBpm);
+                          setSpeedTargetBpm(clamped);
+                          setSpeedTargetInput(String(clamped));
+                        }
+                      }}
+                      className="h-9 w-16 rounded-lg border border-border-strong bg-surface px-2 text-base font-medium tabular-nums text-foreground outline-hidden focus:border-focus focus:ring-2 focus:ring-focus md:text-xs"
+                    />
+                    BPM
+                  </label>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Khởi động cổ tay Coro 3 phút (nạp thẳng lên lưới 16 bước) */}
+            <div className="pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium text-pretty text-foreground">
+                  Khởi động cổ tay &amp; Chia phách Coro
+                </p>
+                <span className="shrink-0 whitespace-nowrap text-xs text-muted">Nạp thẳng lên lưới</span>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-1.5">
+                {CORO_WARMUP_DRILLS.map((drill) => {
+                  const isActive = activeWarmupId === drill.id && isCustomPattern;
+                  return (
+                    <button
+                      key={drill.id}
+                      type="button"
+                      onClick={() => handleLoadWarmupDrill(drill)}
+                      className={cn(
+                        "flex min-h-9 cursor-pointer items-center justify-between gap-1.5 rounded-xl border px-3 py-1.5 text-left text-xs font-medium outline-hidden transition-colors",
+                        isActive
+                          ? "border-primary bg-primary-light text-primary"
+                          : "border-border-strong bg-surface text-foreground hover:bg-button-hover"
+                      )}
+                    >
+                      <span className="truncate">{drill.shortLabel}</span>
+                      <span className="shrink-0 font-mono text-xs tabular-nums text-muted">
+                        {drill.recommendedBpm}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Ô 3 (Trái dưới): Ghi âm tự nghe lại */}
+        <section className="flex flex-col rounded-2xl border border-border bg-surface p-4 sm:p-5">
             <header className="mb-3 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="text-base font-semibold text-foreground">
@@ -2124,8 +2191,8 @@ export function PracticeStudioView({
             </div>
           </section>
 
-          {/* Bộ đếm thời gian phiên & Nhật ký */}
-          <section className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
+          {/* Ô 4 (Phải dưới): Bộ đếm thời gian phiên, Nhật ký & Phím tắt */}
+          <section className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-4 sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-3">
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-background text-foreground">
@@ -2151,11 +2218,16 @@ export function PracticeStudioView({
               </Button>
             </div>
 
-            <p className="mt-3 hidden border-t border-border pt-3 text-xs text-pretty text-muted lg:block">
-              Phím tắt: Space (Phát/Dừng) · T (Tap nhịp) · M (Tắt trống mẫu) · G (Bật/tắt Gap Click) · Mũi tên Trái/Phải (±1 BPM)
-            </p>
+            <div className="mt-4 space-y-2 border-t border-border pt-3 text-xs text-muted">
+              <p className="font-medium text-foreground">Gợi ý quy trình tự tập 15 phút chuẩn Coro:</p>
+              <p className="text-pretty">
+                3 phút khởi động cổ tay (Liên 1–2–4 / Single Stroke) · 7 phút ôn điệu chính + Câu báo 3+1 · 5 phút ghép nhạc bài hát hoặc thử Gap Click.
+              </p>
+              <p className="hidden pt-1 text-pretty lg:block">
+                Phím tắt: Space (Phát/Dừng) · T (Tap nhịp) · M (Tắt trống mẫu) · G (Bật/tắt Gap Click) · Mũi tên Trái/Phải (±1 BPM)
+              </p>
+            </div>
           </section>
-        </div>
       </div>
     </div>
   );

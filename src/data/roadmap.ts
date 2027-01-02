@@ -1,3 +1,5 @@
+import type { GrooveTierKey } from "../types/cajon";
+
 export interface TechniqueCard {
   id: string;
   symbol: string;
@@ -5,7 +7,7 @@ export interface TechniqueCard {
   zone: string;
   handCue: string;
   avoidTip: string;
-  soundType: "bass" | "snare" | "ghost";
+  soundType: "bass" | "snare" | "ghost" | "tone";
 }
 
 export interface RoadmapStage {
@@ -17,6 +19,7 @@ export interface RoadmapStage {
     id: string;
     label: string;
     targetGrooveId?: string;
+    targetTier?: GrooveTierKey;
     targetBpm?: number;
   }[];
 }
@@ -26,9 +29,10 @@ export const CORO_TECHNIQUE_CARDS: TechniqueCard[] = [
     id: "tech-bass",
     symbol: "B",
     title: "Âm Bass (Trầm\u00A0· Bùm)",
-    zone: "Vùng 1/3 phía trên, chính giữa mặt trống",
-    handCue: "Khép nhẹ các ngón tay, đánh bằng phần nửa trên lòng bàn tay rồi nảy nhẹ ra để mặt trống rung tự nhiên.",
-    avoidTip: "Tránh ấn lì tay vào mặt gỗ vì sẽ làm âm Bass bị tịt và đục.",
+    zone: "Vùng 1/3 phía trên–giữa mặt trống",
+    handCue:
+      "Khép sát các ngón tay, dùng lực cổ tay vỗ phần nửa trên lòng bàn tay vào vùng 1/3 trên–giữa rồi bật nảy tay ra ngay.",
+    avoidTip: "Tránh ấn lì tay vào mặt gỗ hoặc đánh quá thấp gần logo CORO làm âm bị đục và mỏi lưng.",
     soundType: "bass",
   },
   {
@@ -36,7 +40,8 @@ export const CORO_TECHNIQUE_CARDS: TechniqueCard[] = [
     symbol: "S",
     title: "Âm Snare / Slap (Cao\u00A0· Chát)",
     zone: "Sát mép trên mặt trống, gần hai góc trên",
-    handCue: "Thả lỏng cổ tay, các ngón hơi mở tự nhiên và vỗ sát mép trên bằng đốt 1–2 ngón tay tạo tiếng rè dây lò xo sắc gọn.",
+    handCue:
+      "Thả lỏng cổ tay, các ngón hơi mở tự nhiên và vỗ sát mép trên bằng đốt ngón 2–3 để kích hoạt dây lò xo sắc gọn.",
     avoidTip: "Không gồng cả cánh tay hay đánh bằng cổ tay cứng, rất dễ đau cổ tay sau 15 phút.",
     soundType: "snare",
   },
@@ -45,9 +50,20 @@ export const CORO_TECHNIQUE_CARDS: TechniqueCard[] = [
     symbol: "g",
     title: "Âm Ghost / Hi-Hat (Lót\u00A0· tíc)",
     zone: "Hai góc trên cùng sát mép (lực chạm nhẹ)",
-    handCue: "Chạm đầu ngón tay rất khẽ xuống mặt trống (< 30% lực của Snare) để mô phỏng tiếng Hi-Hat và lấp khoảng trống giữa các phách.",
+    handCue:
+      "Chạm phần thịt đầu ngón tay rất khẽ xuống mặt trống (< 30% lực của Snare) để mô phỏng tiếng Hi-Hat và lấp khoảng trống.",
     avoidTip: "Không đánh Ghost note to ngang Snare, sẽ làm mất điểm nhấn và nghe bị rối.",
     soundType: "ghost",
+  },
+  {
+    id: "tech-tone",
+    symbol: "T",
+    title: "Open Tone & Bịt gót (Heel)",
+    zone: "Giữa–trên không dây & nửa dưới đặt gót chân",
+    handCue:
+      "Vỗ nhẹ vùng giữa–trên lấy âm gỗ mộc ấm cho Bolero/Fill; khi đi band có thể đặt nhẹ gót chân vào nửa dưới để đổi cao độ Bass.",
+    avoidTip: "Không dùng gót chân đè cứng liên tục trong đoạn Verse chậm khiến tiếng Bass mất độ sâu.",
+    soundType: "tone",
   },
 ];
 
@@ -55,102 +71,124 @@ export const ROADMAP_STAGES: RoadmapStage[] = [
   {
     id: "stage-1",
     stageNumber: 1,
-    title: "Chặng 1 · Đánh thức cảm giác tay & 3 điệu cốt lõi",
-    goal: "Lấy lại sự thoải mái ở cổ tay và nhớ chắc các điệu nền tảng để giữ nhịp không bị mỏi.",
+    title: "Chặng 1 · Thế tay chuẩn, Chia phách & 3 điệu cốt lõi",
+    goal: "Chỉnh lại tư thế ngồi, lực cổ tay và nhớ chắc nhịp 4/4, 6/8 để giữ đều không bị mỏi tay.",
     tasks: [
       {
         id: "s1-posture",
-        label: "Ngồi thẳng lưng, không gù cổ quá sâu khi đánh Bass, thả lỏng hai vai trong 5 phút khởi động.",
+        label: "Ngồi thẳng lưng nghiêng 10–15°, hai chân kẹp vững thùng và khởi động cổ tay 3 phút (Liên 1–2–4).",
+        targetGrooveId: "pop-basic",
+        targetTier: "basic",
+        targetBpm: 72,
       },
       {
         id: "s1-pop",
-        label: "Đánh trơn tru Pop Cơ bản ở 80 BPM trong 2 phút liên tục với Click.",
+        label: "Đánh trơn tru Pop Cơ bản ở 88 BPM trong 2 phút liên tục với Click.",
         targetGrooveId: "pop-basic",
-        targetBpm: 80,
+        targetTier: "basic",
+        targetBpm: 88,
       },
       {
         id: "s1-ballad",
-        label: "Ôn lại Ballad 4/4 ở 68 BPM, phân biệt rõ lực đánh Bass (mạnh) và Ghost note (nhỏ).",
-        targetGrooveId: "ballad-44",
-        targetBpm: 68,
+        label: "Ôn chắc Ballad & Slow Surf 4/4 ở 64–68 BPM, đếm thầm đủ 8 nốt móc đơn không chạy nhịp.",
+        targetGrooveId: "slow-surf-44",
+        targetTier: "basic",
+        targetBpm: 66,
       },
       {
         id: "s1-slowrock",
-        label: "Giữ nhịp Slow Rock 6/8 ở 54 BPM đều 6 phách 1-2-3-4-5-6.",
+        label: "Giữ nhịp Slow Rock 6/8 ở 68 BPM đều 6 phách 1-2-3 · 4-5-6 (áp dụng Hạ Trắng, Nhỏ Ơi).",
         targetGrooveId: "slow-rock-68",
-        targetBpm: 54,
+        targetTier: "basic",
+        targetBpm: 68,
       },
     ],
   },
   {
     id: "stage-2",
     stageNumber: 2,
-    title: "Chặng 2 · Làm dày tiếng với Ghost Note & Câu báo",
-    goal: "Không còn đánh trơ khung cơ bản; biết thêm lót tay R-L và báo chuyển đoạn vào điệp khúc.",
+    title: "Chặng 2 · Cổ tay Rudiments, Ghost Note & Câu báo",
+    goal: "Không còn đánh trơ khung cơ bản; biết lót tay R-L mượt mà và báo chuyển đoạn vào điệp khúc gọn gàng.",
     tasks: [
       {
         id: "s2-single-stroke",
-        label: "Chạy đều Single Stroke (R-L-R-L) ở 78–86 BPM mà cổ tay vẫn mềm.",
+        label: "Chạy đều Single Stroke (R-L-R-L) ở 80–89 BPM mà cổ tay vẫn mềm, Ghost note dưới 30% lực.",
         targetGrooveId: "pop-single-stroke",
-        targetBpm: 82,
+        targetTier: "variation",
+        targetBpm: 84,
       },
       {
         id: "s2-pop-var",
-        label: "Bật chế độ 3 ô nhịp + 1 câu báo (Fill-in) trên điệu Pop mà không bị vấp về phách 1.",
+        label: "Bật chế độ 3 ô nhịp + 1 câu báo (Fill-in) trên điệu Pop mà rơi đúng tay Phải về Bass phách 1.",
         targetGrooveId: "pop-basic",
-        targetBpm: 90,
+        targetTier: "fill",
+        targetBpm: 92,
       },
       {
         id: "s2-mute-check",
-        label: "Tắt tiếng Cajon mẫu (chỉ nghe Click) đánh đúng 8 ô nhịp không sai vị trí Snare.",
+        label: "Tắt tiếng Cajon mẫu (chỉ nghe Click) đánh đúng 8 ô nhịp không sai vị trí Snare 2 và 4.",
+        targetGrooveId: "pop-basic",
+        targetTier: "variation",
+        targetBpm: 88,
       },
     ],
   },
   {
     id: "stage-3",
     stageNumber: 3,
-    title: "Chặng 3 · Mở rộng thể loại & Ghép bài hát thực tế",
-    goal: "Đánh được từ 6–10 bài hát quen thuộc thuộc nhiều thể loại khác nhau.",
+    title: "Chặng 3 · Mở rộng 13 thể loại & Ghép bài hát thật",
+    goal: "Đánh được từ 6–10 bài hát thuộc nhiều thể loại cùng nhạc gốc YouTube / MP3.",
     tasks: [
       {
         id: "s3-bolero-rumba",
-        label: "Ôn chắc Bolero (68 BPM) và Rumba (88 BPM) để đệm nhạc trữ tình / cafe acoustic.",
+        label: "Ôn chắc Bolero (78 BPM), Rumba (82 BPM) và Valse 3/4 (Em Dạo Này) để đệm nhạc trữ tình / indie.",
         targetGrooveId: "bolero-44",
-        targetBpm: 68,
+        targetTier: "variation",
+        targetBpm: 78,
       },
       {
         id: "s3-upbeat",
-        label: "Đánh vững Disco (116 BPM) và Funky (94 BPM) cho các bài không khí sôi động.",
-        targetGrooveId: "disco-44",
-        targetBpm: 116,
+        label: "Đánh vững Disco (110 BPM), Funky (100 BPM) và Reggae One Drop (74 BPM) cho bài sôi động / chill.",
+        targetGrooveId: "reggae-44",
+        targetTier: "basic",
+        targetBpm: 74,
       },
       {
         id: "s3-songs",
-        label: "Ghi âm lại bản thân đánh trọn 1 bài hát từ Intro tới Ending và tự nghe lại lỗi nhịp.",
+        label: "Ghi âm lại bản thân đánh trọn 1 bài hát từ Intro tới Ending cùng nhạc nền và tự soi lỗi nhịp.",
       },
     ],
   },
   {
     id: "stage-4",
     stageNumber: 4,
-    title: "Chặng 4 · Cứng tay chuẩn bị đi diễn với Band",
-    goal: "Giữ đồng hồ nhịp bên trong vững vàng, kiểm soát âm lượng (dynamic) và tương tác tốt với Guitar/Vocal.",
+    title: "Chặng 4 · Cứng tay sẵn sàng đi diễn với Band Acoustic",
+    goal: "Đồng hồ nhịp nội tâm vững vàng, kiểm soát Dynamic 5 đoạn và tương tác ánh mắt tốt với Guitar/Vocal.",
     tasks: [
       {
         id: "s4-gap-click",
         label: "Vượt bài tập Gap Click (3 ô nhịp có Click, tắt 1 ô nhịp) mà về lại phách 1 khớp khít.",
+        targetGrooveId: "pop-basic",
+        targetTier: "variation",
+        targetBpm: 92,
       },
       {
         id: "s4-dynamic",
-        label: "Tập kiểm soát Dynamic: Verse đánh nhỏ (~40% lực), Pre-Chorus tăng dần, Chorus bung đủ lực.",
+        label: "Kiểm soát Dynamic 5 đoạn: Intro 25% → Verse 45% → Pre 68% → Chorus 95% → Outro hạ dần.",
+        targetGrooveId: "ballad-44",
+        targetTier: "variation",
+        targetBpm: 67,
       },
       {
         id: "s4-band-mode",
-        label: "Bật chế độ Đệm Guitar mẫu trong Phòng tập, giữ chắc 12 ô nhịp không chạy nhịp (rush) hay rớt nhịp (drag).",
+        label: "Bật chế độ Đệm Guitar mẫu đúng giọng trong Phòng tập, giữ chắc 12 ô nhịp không rush/drag.",
+        targetGrooveId: "pop-basic",
+        targetTier: "variation",
+        targetBpm: 94,
       },
       {
         id: "s4-setlist",
-        label: "Hoàn thành ít nhất 5 bài ở trạng thái 'Chắc tay đi band' trong Sổ bài hát.",
+        label: "Hoàn thành ít nhất 5 bài ở trạng thái 'Chắc tay đi band' trong Sổ bài hát cá nhân.",
       },
     ],
   },

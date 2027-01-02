@@ -1065,6 +1065,30 @@ class CajonAudioEngine {
       return;
     }
 
+    if (feel === "reggae") {
+      if (stepInBar === 8) {
+        this.triggerHiHat("loose", time, 0.78, volume * 0.9, { pan: -0.32, humanize: true });
+      } else if (stepInBar % 2 === 0) {
+        const isOff = stepInBar % 4 === 2;
+        this.triggerHiHat("closed", time, isOff ? 0.68 : 0.44, volume * 0.85, {
+          pan: -0.32,
+          humanize: true,
+        });
+      }
+      return;
+    }
+
+    if (feel === "slowsurf") {
+      if (stepInBar % 2 === 0) {
+        const isDownBeat = stepInBar % 4 === 0;
+        this.triggerHiHat("closed", time, isDownBeat ? 0.66 : 0.42, volume * 0.82, {
+          pan: -0.32,
+          humanize: true,
+        });
+      }
+      return;
+    }
+
     if (stepInBar % 2 === 0) {
       const isDownBeat = stepInBar % 4 === 0;
       this.triggerHiHat("closed", time, isDownBeat ? 0.82 : 0.54, volume, {
@@ -1136,6 +1160,16 @@ class CajonAudioEngine {
       if (stepInBar === 0 || stepInBar === 10) strumMode = "bass";
       else if (stepInBar === 4 || stepInBar === 12) strumMode = "mute";
       else if (stepInBar === 6 || stepInBar === 14) strumMode = "soft";
+    } else if (feel === "reggae") {
+      // Đệm Reggae kinh điển: chặt skank gọn ở phách 2 và 4 (off-beat), bass dub ấm ở phách 3
+      if (stepInBar === 8) strumMode = "bass";
+      else if (stepInBar === 4 || stepInBar === 12) strumMode = "mute";
+      else if (stepInBar === 6 || stepInBar === 14) strumMode = "soft";
+    } else if (feel === "slowsurf") {
+      // Đệm Slow Surf rải dây mộc đều đặn cho nhạc Trịnh & Acoustic 4/4
+      if (stepInBar === 0 || stepInBar === 8) strumMode = "bass";
+      else if (stepInBar === 2 || stepInBar === 4 || stepInBar === 6 || stepInBar === 10 || stepInBar === 12 || stepInBar === 14)
+        strumMode = "soft";
     } else if (feel === "bossa") {
       if (stepInBar === 0 || stepInBar === 8) strumMode = "bass";
       else if (stepInBar === 3 || stepInBar === 6 || stepInBar === 10 || stepInBar === 14)

@@ -166,6 +166,8 @@ export function inferGrooveFromTitle(title: string): { grooveId: string; bpm: nu
 
   const rules: Array<{ patterns: string[]; grooveId: string }> = [
     { patterns: ["slow rock", "slowrock", "6/8", "nhip 6/8"], grooveId: "slow-rock-68" },
+    { patterns: ["slow surf", "slowsurf", "surf ballad", "dieu surf"], grooveId: "slow-surf-44" },
+    { patterns: ["reggae", "one drop", "onedrop"], grooveId: "reggae-44" },
     { patterns: ["single stroke", "dao tay", "16th", "ghost note", "lot tay"], grooveId: "pop-single-stroke" },
     { patterns: ["ballad", "balad"], grooveId: "ballad-44" },
     { patterns: ["bolero", "bo le ro"], grooveId: "bolero-44" },

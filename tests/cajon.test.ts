@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  CORO_SYLLABUS_SESSIONS,
+  CORO_WARMUP_DRILLS,
+  LIVE_BAND_TIPS,
+  SONG_DYNAMIC_MAP,
+} from "../src/data/curriculum.ts";
 import { GROOVE_PRESETS } from "../src/data/grooves.ts";
 import { CORO_TECHNIQUE_CARDS, ROADMAP_STAGES } from "../src/data/roadmap.ts";
 import { DEFAULT_SONGS } from "../src/data/songs.ts";
 import {
   parseAndSanitizeBackup,
   sanitizeBpm,
+  sanitizeCompletedSyllabusIds,
   sanitizeCompletedTaskIds,
   sanitizeGrooveId,
   sanitizeLessons,
@@ -49,8 +56,8 @@ import {
   type ExpectedHitTarget,
 } from "../src/utils/timing.ts";
 
-test("GROOVE_PRESETS: toàn bộ 11 điệu x 3 nấc đều chuẩn số bước, BPM và khớp 100% giữa steps và coroText/vocalText", () => {
-  assert.equal(GROOVE_PRESETS.length, 11);
+test("GROOVE_PRESETS: toàn bộ 13 điệu x 3 nấc đều chuẩn số bước, BPM và khớp 100% giữa steps và coroText/vocalText", () => {
+  assert.equal(GROOVE_PRESETS.length, 13);
 
   const ids = new Set<string>();
   for (const groove of GROOVE_PRESETS) {
@@ -217,7 +224,7 @@ test("SongSync phase-lock engine: khóa mốc phách 1, co giãn theo tốc đ�
 });
 
 test("ROADMAP_STAGES & CORO_TECHNIQUE_CARDS: toàn bộ task ID duy nhất và targetGrooveId hợp lệ", () => {
-  assert.equal(CORO_TECHNIQUE_CARDS.length, 3);
+  assert.equal(CORO_TECHNIQUE_CARDS.length, 4);
   const validGrooveIds = new Set(GROOVE_PRESETS.map((g) => g.id));
   const taskIds = new Set<string>();
 
@@ -494,14 +501,16 @@ test("Video Lessons parser & sanitizer: phân tích link YouTube/Playlist/Drive,
   assert.equal(parseVideoUrl("javascript:alert(1)").ok, false);
   assert.equal(parseVideoUrl("https://drive.google.com/drive/folders/1DummyFolderIdExample1234567890").ok, false);
 
-  // Đoán điệu Coro tự động không dấu cho ĐẦY ĐỦ 11 điệu trong GROOVE_PRESETS & chống khớp nhầm từ
+  // Đoán điệu Coro tự động không dấu cho ĐẦY ĐỦ 13 điệu trong GROOVE_PRESETS & chống khớp nhầm từ
   const titleSamples: Array<[string, string]> = [
     ["Buổi 1 - Pop Cơ bản nhập môn", "pop-basic"],
     ["Bài 2 - Quạt chả Ballad đệm hát", "ballad-44"],
+    ["Buổi 5 - Điệu Slow Surf Acoustic 4/4", "slow-surf-44"],
     ["Luyện đảo tay Single Stroke 16th", "pop-single-stroke"],
     ["Bài 6: Slow Rock 6/8 & Câu báo", "slow-rock-68"],
     ["Điệu Disco sôi động đi band", "disco-44"],
     ["Thực hành Funky Groove đảo phách", "funky-44"],
+    ["Điệu Reggae One Drop hiện đại", "reggae-44"],
     ["Buổi 4 - Học Điệu Bolero chuẩn Coro", "bolero-44"],
     ["Điệu Rumba acoustic phòng trà", "rumba-44"],
     ["Bài tập Cha-cha-cha vui tươi", "chachacha-44"],
@@ -517,7 +526,7 @@ test("Video Lessons parser & sanitizer: phân tích link YouTube/Playlist/Drive,
     assert.ok(validGrooveIds.has(inferred.grooveId));
     coveredGrooves.add(inferred.grooveId);
   }
-  assert.equal(coveredGrooves.size, GROOVE_PRESETS.length, "Phải phủ đủ 11/11 điệu Coro");
+  assert.equal(coveredGrooves.size, GROOVE_PRESETS.length, "Phải phủ đủ 13/13 điệu Coro");
   assert.equal(inferGrooveFromTitle("Vấn đề thường gặp khi giữ cổ tay"), null);
 
   // Phân tích dán nhiều dòng & chống trùng
@@ -599,13 +608,48 @@ test("Video Lessons parser & sanitizer: phân tích link YouTube/Playlist/Drive,
   assert.equal(edgeLessons[1].lastPositionSec, 12);
 });
 
-test("CORO_TECHNIQUE_CARDS: kiến thức vị trí tay và kỹ thuật Coro Cajon nhất quán 100%", () => {
+test("CORO_TECHNIQUE_CARDS & CORO_SYLLABUS: kiến thức thế tay, 12 buổi giáo trình, 4 bài cổ tay và Dynamic đi band chuẩn xác", () => {
   const bass = CORO_TECHNIQUE_CARDS.find((c) => c.soundType === "bass");
   const snare = CORO_TECHNIQUE_CARDS.find((c) => c.soundType === "snare");
   const ghost = CORO_TECHNIQUE_CARDS.find((c) => c.soundType === "ghost");
+  const tone = CORO_TECHNIQUE_CARDS.find((c) => c.soundType === "tone");
   assert.ok(bass?.zone.includes("1/3 phía trên"));
   assert.ok(snare?.zone.includes("mép trên"));
-  assert.ok(snare?.handCue.includes("đốt 1–2"));
+  assert.ok(snare?.handCue.includes("đốt ngón 2–3"));
   assert.ok(ghost?.zone.includes("góc trên"));
+  assert.ok(tone?.zone.includes("gót chân"));
+
+  // Kiểm tra 12 buổi giáo trình chuẩn & 4 bài tập khởi động cổ tay
+  assert.equal(CORO_SYLLABUS_SESSIONS.length, 12);
+  const validGrooveIds = new Set(GROOVE_PRESETS.map((g) => g.id));
+  const sylIds = new Set<string>();
+  for (const s of CORO_SYLLABUS_SESSIONS) {
+    assert.ok(!sylIds.has(s.id), `Trùng syllabus id: ${s.id}`);
+    sylIds.add(s.id);
+    assert.ok(validGrooveIds.has(s.drill.grooveId), `Buổi ${s.sessionNumber} dùng grooveId không hợp lệ`);
+    assert.ok(s.drill.bpm >= 40 && s.drill.bpm <= 180);
+    assert.ok(s.theoryPoints.length >= 2);
+  }
+
+  assert.equal(CORO_WARMUP_DRILLS.length, 4);
+  for (const d of CORO_WARMUP_DRILLS) {
+    assert.equal(d.steps.length, 16);
+    assert.ok(d.recommendedBpm >= 40 && d.recommendedBpm <= 140);
+  }
+
+  assert.equal(SONG_DYNAMIC_MAP.length, 5);
+  assert.equal(LIVE_BAND_TIPS.length, 4);
+  assert.deepEqual(sanitizeCompletedSyllabusIds(["syl-01", "syl-01", "bad-id"]), ["syl-01"]);
+
+  // Kiểm tra 14 bài mặc định phủ đủ toàn bộ 13/13 điệu chuẩn (không còn bài sai nhịp 3/4 hay 6/8)
+  assert.equal(DEFAULT_SONGS.length, 14);
+  const coveredSongGrooves = new Set(DEFAULT_SONGS.map((s) => s.grooveId));
+  assert.equal(coveredSongGrooves.size, GROOVE_PRESETS.length);
+  const valseSong = DEFAULT_SONGS.find((s) => s.grooveId === "valse-34");
+  assert.equal(valseSong?.title, "Em Dạo Này");
+  const slowRockSong = DEFAULT_SONGS.find((s) => s.grooveId === "slow-rock-68");
+  assert.equal(slowRockSong?.title, "Hạ Trắng");
+  const slowSurfSong = DEFAULT_SONGS.find((s) => s.grooveId === "slow-surf-44");
+  assert.ok(slowSurfSong?.title.includes("Diễm Xưa"));
 });
 

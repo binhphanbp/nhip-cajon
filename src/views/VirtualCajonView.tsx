@@ -226,6 +226,8 @@ export function VirtualCajonView({
     velocityPct: number;
     heel: boolean;
   } | null>(null);
+  const tapTimesRef = useRef<number[]>([]);
+  const [tapFeedback, setTapFeedback] = useState(false);
 
   // Chấm độ chuẩn nhịp thời gian thực (±ms)
   const [lastEval, setLastEval] = useState<HitEvaluation | null>(null);
@@ -670,6 +672,30 @@ export function VirtualCajonView({
     else startAccompaniment();
   }, [isPlaying, startAccompaniment, stopAccompaniment]);
 
+  const handleTapTempo = useCallback(() => {
+    const now = performance.now();
+    const taps = tapTimesRef.current;
+    if (taps.length > 0 && now - taps[taps.length - 1] > 2000) {
+      tapTimesRef.current = [];
+    }
+    tapTimesRef.current.push(now);
+    if (tapTimesRef.current.length > 6) {
+      tapTimesRef.current.shift();
+    }
+    setTapFeedback(true);
+    window.setTimeout(() => setTapFeedback(false), 140);
+
+    if (tapTimesRef.current.length >= 2) {
+      const diffs: number[] = [];
+      for (let i = 1; i < tapTimesRef.current.length; i++) {
+        diffs.push(tapTimesRef.current[i] - tapTimesRef.current[i - 1]);
+      }
+      const avgMs = diffs.reduce((acc, d) => acc + d, 0) / diffs.length;
+      const measured = Math.round(60000 / avgMs);
+      onChangeBpm(Math.max(40, Math.min(180, measured)));
+    }
+  }, [onChangeBpm]);
+
   const handleStartGuitarWithMetronome = useCallback(() => {
     setGuitarEnabled(true);
     stateRef.current.guitarEnabled = true;
@@ -807,6 +833,12 @@ export function VirtualCajonView({
         return;
       }
 
+      if (lower === "t") {
+        e.preventDefault();
+        handleTapTempo();
+        return;
+      }
+
       if (e.key === "ArrowRight") {
         if (target?.closest('[role="slider"], [role="radio"], [role="radiogroup"], [role="tab"], [role="tablist"]')) {
           return;
@@ -855,7 +887,7 @@ export function VirtualCajonView({
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleWindowBlur);
     };
-  }, [handleTogglePlay, onChangeBpm, strikeZone]);
+  }, [handleTapTempo, handleTogglePlay, onChangeBpm, strikeZone]);
 
   const grooveSteps = preset.tiers[activeTier].steps;
   const guidedZones = useMemo(() => {
@@ -949,9 +981,17 @@ export function VirtualCajonView({
               variant="primary"
               icon={isPlaying ? Square : Play}
               onClick={handleTogglePlay}
-              className="min-h-11 min-w-32 flex-1 sm:min-h-10 sm:flex-none"
+              className="min-h-11 min-w-28 flex-1 sm:min-h-10 sm:flex-none"
             >
               {isPlaying ? "Dừng đệm" : "Phát đệm"}
+            </Button>
+
+            <Button
+              variant="outline"
+              onClick={handleTapTempo}
+              className={cn("min-h-11 sm:min-h-10", tapFeedback && "bg-button-hover")}
+            >
+              Tap nhịp
             </Button>
 
             <div className="flex h-11 shrink-0 items-center justify-between rounded-xl border border-border-strong bg-surface p-1 sm:h-10 sm:justify-center">
@@ -1195,8 +1235,63 @@ export function VirtualCajonView({
           </div>
 
           <p className="mt-3 hidden text-center text-xs text-pretty text-muted lg:block">
-            Phím 2 tay: F / J (Kick) · D / K (Snare) · E / I (Hi-Hat Đóng) · R / O (Mở) · C (Pedal) · S / L (Ghost) · Q / P (Slap) · G / H (Tone) · A / ; (Hông) · Giữ V (Bịt gót).
+            Phím 2 tay: F / J (Kick) · D / K (Snare) · E / I (Hi-Hat Đóng) · R / O (Mở) · C (Pedal) · S / L (Ghost) · Q / P (Slap) · G / H (Tone) · A / ; (Hông) · Giữ V (Bịt gót) · T (Tap nhịp) · M (Tiếng mẫu).
           </p>
+
+          {/* Bản đồ nhớ nhanh 4 thế tay chuẩn Coro Cajon (bấm để nghe thử trực tiếp từng vùng) */}
+          <div className="mt-4 border-t border-border pt-4">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-foreground">
+                Nhớ nhanh 4 thế tay chuẩn Coro (bấm nghe thử)
+              </p>
+              <span className="text-xs text-muted">Lực từ cổ tay</span>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {(
+                [
+                  {
+                    zone: "bass" as CajonZoneId,
+                    tag: "B",
+                    name: "Kick / Bass",
+                    cue: "1/3 trên–giữa · Ngón chụm sát, nảy tay ngay",
+                  },
+                  {
+                    zone: "snare-r" as CajonZoneId,
+                    tag: "S",
+                    name: "Snare / Slap",
+                    cue: "Sát mép trên · Đốt ngón 2–3 thả lỏng",
+                  },
+                  {
+                    zone: "ghost-l" as CajonZoneId,
+                    tag: "g",
+                    name: "Ghost / Hi-Hat",
+                    cue: "Hai góc trên · Đầu ngón chạm < 30% lực",
+                  },
+                  {
+                    zone: "tone" as CajonZoneId,
+                    tag: "T",
+                    name: "Open Tone / Hông",
+                    cue: "Giữa–trên gỗ mộc · Không rè dây snare",
+                  },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.zone}
+                  type="button"
+                  onClick={() => strikeZone(item.zone)}
+                  className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-background p-2.5 text-left outline-hidden transition-colors hover:bg-secondary"
+                >
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary-light font-mono text-xs font-semibold text-primary">
+                    {item.tag}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-semibold text-foreground">{item.name}</span>
+                    <span className="mt-0.5 block text-xs text-pretty text-muted">{item.cue}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
 
         {/* Cột phải: Chỉnh mặt gỗ, dây snare & đệm luyện giữ nhịp */}

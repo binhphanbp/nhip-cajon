@@ -33,9 +33,11 @@ export interface StepPattern {
 export type ChordFeel =
   | "pop"
   | "ballad"
+  | "slowsurf"
   | "slowrock"
   | "disco"
   | "funk"
+  | "reggae"
   | "bolero"
   | "rumba"
   | "chacha"

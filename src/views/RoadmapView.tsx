@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 import { Check, Download, Play, RotateCcw, Upload, Volume2 } from "lucide-react";
 import { cajonAudio } from "../audio/cajonAudio";
+import { LIVE_BAND_TIPS, SONG_DYNAMIC_MAP } from "../data/curriculum";
 import { GROOVE_PRESETS } from "../data/grooves";
 import { CORO_TECHNIQUE_CARDS, ROADMAP_STAGES } from "../data/roadmap";
-import type { GrooveMastery, PracticeSessionLog, SongItem } from "../types/cajon";
+import type { GrooveMastery, GrooveTierKey, PracticeSessionLog, SongItem } from "../types/cajon";
 import { Button, cn } from "../components/ui/Button";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 
@@ -13,7 +14,7 @@ interface RoadmapViewProps {
   completedTaskIds: string[];
   onToggleTask: (taskId: string) => void;
   sessionLogs: PracticeSessionLog[];
-  onOpenDrillInStudio: (grooveId: string, bpm: number) => void;
+  onOpenDrillInStudio: (grooveId: string, bpm: number, tier?: GrooveTierKey) => void;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => void;
   onResetAllData: () => void;
@@ -39,9 +40,10 @@ export function RoadmapView({
   const doneTasksCount = completedTaskIds.length;
   const totalLoggedMinutes = sessionLogs.reduce((sum, log) => sum + log.minutes, 0);
 
-  const playTechSample = (type: "bass" | "snare" | "ghost") => {
+  const playTechSample = (type: "bass" | "snare" | "ghost" | "tone") => {
     if (type === "bass") cajonAudio.triggerBass(undefined, 1, 0.9);
     else if (type === "snare") cajonAudio.triggerSnare(undefined, 1, 0.9);
+    else if (type === "tone") cajonAudio.triggerTone(undefined, 1, 0.9);
     else cajonAudio.triggerGhost(undefined, 0.9);
   };
 
@@ -75,18 +77,18 @@ export function RoadmapView({
         </div>
       </section>
 
-      {/* Phần 1: Ôn lại 3 âm cơ bản Coro Cajon (lưới 3 cột lẻ -> grid-cols-1 lg:grid-cols-3) */}
+      {/* Phần 1: Ôn lại 4 thế âm chuẩn Coro Cajon (lưới 2x2 cân đối) */}
       <section className="space-y-3">
         <div>
           <h2 className="text-lg font-semibold text-foreground">
-            Ôn nhanh 3 âm cốt lõi Coro Cajon
+            Ôn nhanh 4 thế âm cốt lõi Coro Cajon
           </h2>
-          <p className="mt-1 text-sm text-muted">
-            Khởi động 3 phút trước khi ghép điệu để nhớ lại đúng vị trí gõ và giữ cổ tay mềm.
+          <p className="mt-1 text-sm text-pretty text-muted">
+            Khởi động 3 phút trước khi ghép điệu để nhớ đúng điểm chạm trên nửa trên mặt trống và giữ cổ tay mềm.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {CORO_TECHNIQUE_CARDS.map((card) => (
             <article
               key={card.id}
@@ -210,7 +212,11 @@ export function RoadmapView({
                           <button
                             type="button"
                             onClick={() =>
-                              onOpenDrillInStudio(task.targetGrooveId!, task.targetBpm!)
+                              onOpenDrillInStudio(
+                                task.targetGrooveId!,
+                                task.targetBpm!,
+                                task.targetTier ?? "basic"
+                              )
                             }
                             className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-foreground outline-hidden transition-colors hover:bg-button-hover"
                           >
@@ -225,6 +231,59 @@ export function RoadmapView({
               </section>
             );
           })}
+        </div>
+      </section>
+
+      {/* Phần 2.5: Cẩm nang thực chiến đi Band Acoustic (Dynamic 5 đoạn & Tương tác Band) */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="flex flex-col rounded-2xl border border-border bg-surface p-4 sm:p-5">
+          <h2 className="text-base font-semibold text-balance text-foreground">
+            Bản đồ lực đánh (Dynamic) 5 đoạn bài hát
+          </h2>
+          <p className="mt-1 text-xs text-pretty text-muted">
+            Tránh lỗi đánh 100% lực từ đầu tới cuối bài. Điều tiết to–nhỏ theo từng đoạn giúp bài có cao trào rõ rệt.
+          </p>
+
+          <ul className="mt-4 space-y-3">
+            {SONG_DYNAMIC_MAP.map((sec) => (
+              <li key={sec.id} className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-foreground">
+                    {sec.name}{" "}
+                    <span className="font-normal text-muted">· {sec.cajonRole}</span>
+                  </span>
+                  <span className="font-mono tabular-nums text-primary">{sec.energyPct}%</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-background">
+                  <div
+                    className="h-full rounded-full bg-primary"
+                    style={{ width: `${sec.energyPct}%` }}
+                  />
+                </div>
+                <p className="text-xs text-pretty text-muted">{sec.handCue}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="flex flex-col rounded-2xl border border-border bg-surface p-4 sm:p-5">
+          <h2 className="text-base font-semibold text-foreground">
+            4 nguyên tắc thực chiến khi đánh chung Band Acoustic
+          </h2>
+          <p className="mt-1 text-xs text-pretty text-muted">
+            Áp dụng ngay khi tập cùng Guitar, Bass và Ca sĩ ở quán cafe hoặc sân khấu nhỏ.
+          </p>
+
+          <ul className="mt-3 divide-y divide-border">
+            {LIVE_BAND_TIPS.map((tip, idx) => (
+              <li key={tip.id} className="py-3 first:pt-1 last:pb-0">
+                <p className="text-sm font-medium text-pretty text-foreground">
+                  {idx + 1}. {tip.title}
+                </p>
+                <p className="mt-1 text-xs text-pretty text-muted">{tip.detail}</p>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 

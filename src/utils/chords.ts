@@ -128,7 +128,12 @@ export function getGuitarProgression(
 
   const useClassicMinorCadence =
     parsed.isMinor &&
-    (feel === "bolero" || feel === "slowrock" || feel === "rumba" || feel === "chacha" || feel === "valse");
+    (feel === "bolero" ||
+      feel === "slowrock" ||
+      feel === "slowsurf" ||
+      feel === "rumba" ||
+      feel === "chacha" ||
+      feel === "valse");
 
   const specs: Array<{ interval: number; quality: "maj" | "min" | "dom7" }> = !parsed.isMinor
     ? [

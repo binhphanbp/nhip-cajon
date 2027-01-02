@@ -1,3 +1,4 @@
+import { CORO_SYLLABUS_SESSIONS } from "../data/curriculum.ts";
 import { GROOVE_PRESETS } from "../data/grooves.ts";
 import { ROADMAP_STAGES } from "../data/roadmap.ts";
 import type {
@@ -19,6 +20,7 @@ export interface SanitizedBackupData {
   songs?: SongItem[];
   lessons?: VideoLesson[];
   completedTaskIds?: string[];
+  completedSyllabusIds?: string[];
   sessionLogs?: PracticeSessionLog[];
 }
 
@@ -28,6 +30,7 @@ export type ParseBackupResult =
 
 const VALID_GROOVE_IDS = new Set(GROOVE_PRESETS.map((g) => g.id));
 const VALID_TASK_IDS = new Set(ROADMAP_STAGES.flatMap((stage) => stage.tasks.map((t) => t.id)));
+const VALID_SYLLABUS_IDS = new Set(CORO_SYLLABUS_SESSIONS.map((s) => s.id));
 
 export function sanitizeTabId(raw: unknown, fallback: AppTabId = "studio"): AppTabId {
   return raw === "studio" ||
@@ -222,6 +225,19 @@ export function sanitizeCompletedTaskIds(raw: unknown, fallback: string[] = []):
   return Array.from(dedup);
 }
 
+export function sanitizeCompletedSyllabusIds(raw: unknown, fallback: string[] = []): string[] {
+  if (!Array.isArray(raw)) {
+    return fallback;
+  }
+  const dedup = new Set<string>();
+  for (const id of raw) {
+    if (typeof id === "string" && VALID_SYLLABUS_IDS.has(id)) {
+      dedup.add(id);
+    }
+  }
+  return Array.from(dedup);
+}
+
 export function sanitizeSessionLogs(
   raw: unknown,
   fallback: PracticeSessionLog[] = []
@@ -278,6 +294,7 @@ export function parseAndSanitizeBackup(jsonText: string): ParseBackupResult {
     songs?: unknown;
     lessons?: unknown;
     completedTaskIds?: unknown;
+    completedSyllabusIds?: unknown;
     sessionLogs?: unknown;
   };
 
@@ -302,6 +319,11 @@ export function parseAndSanitizeBackup(jsonText: string): ParseBackupResult {
   if (Array.isArray(parsed.completedTaskIds)) {
     recognizedFieldCount += 1;
     data.completedTaskIds = sanitizeCompletedTaskIds(parsed.completedTaskIds);
+  }
+
+  if (Array.isArray(parsed.completedSyllabusIds)) {
+    recognizedFieldCount += 1;
+    data.completedSyllabusIds = sanitizeCompletedSyllabusIds(parsed.completedSyllabusIds);
   }
 
   if (Array.isArray(parsed.sessionLogs)) {
