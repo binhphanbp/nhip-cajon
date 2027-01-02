@@ -736,6 +736,12 @@ export function VirtualCajonView({
       zone: CajonZoneId,
       opts?: { xPct?: number; yPct?: number; velocity?: number }
     ) => {
+      if (lowerCoachTimerRef.current !== null) {
+        window.clearTimeout(lowerCoachTimerRef.current);
+        lowerCoachTimerRef.current = null;
+      }
+      setLowerZoneCoachTip(false);
+
       const st = stateRef.current;
       const ctx = cajonAudio.ensureContext();
       const hitTime = ctx.currentTime;
@@ -1249,7 +1255,6 @@ export function VirtualCajonView({
               guidedZones={guidedZones}
               impacts={impacts}
               onStrikeZone={(zone, { xPct, yPct, velocityScale }) => {
-                setLowerZoneCoachTip(false);
                 const baseVel = DYNAMIC_VELOCITY[dynamicLevel];
                 strikeZone(zone, {
                   xPct,

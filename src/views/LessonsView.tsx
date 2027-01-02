@@ -1083,7 +1083,7 @@ export function LessonsView({
                   type="button"
                   aria-label="Xoá từ khoá tìm bài giảng"
                   onClick={() => setSearchQuery("")}
-                  className="absolute top-1/2 right-1.5 inline-flex size-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-item-hover hover:text-foreground"
+                  className="absolute top-1/2 right-1.5 inline-flex size-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-muted outline-hidden hover:bg-item-hover hover:text-foreground"
                 >
                   <X className="size-3.5" aria-hidden="true" />
                 </button>
@@ -1095,6 +1095,7 @@ export function LessonsView({
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 <button
                   type="button"
+                  aria-pressed={chapterFilter === "all"}
                   onClick={() => setChapterFilter("all")}
                   className={cn(
                     "h-8 cursor-pointer rounded-full px-3 text-xs font-medium outline-hidden transition-colors",
@@ -1109,6 +1110,7 @@ export function LessonsView({
                   <button
                     key={ch}
                     type="button"
+                    aria-pressed={chapterFilter === ch}
                     onClick={() => setChapterFilter(ch)}
                     className={cn(
                       "h-8 cursor-pointer rounded-full px-3 text-xs font-medium outline-hidden transition-colors",
@@ -1193,17 +1195,15 @@ export function LessonsView({
                           >
                             {lesson.title}
                           </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
-                            <span>{lesson.chapter}</span>
-                            {linkedGroove ? (
-                              <span className="tabular-nums">
-                                · {linkedGroove.shortName}
-                              </span>
-                            ) : null}
-                            {lesson.notes.length > 0 ? (
-                              <span className="tabular-nums">· {lesson.notes.length} ghi chú</span>
-                            ) : null}
-                          </div>
+                          <p className="mt-1 text-xs text-pretty tabular-nums text-muted">
+                            {[
+                              lesson.chapter,
+                              linkedGroove?.shortName,
+                              lesson.notes.length > 0 ? `${lesson.notes.length} ghi chú` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
                         </button>
 
                         {/* Nút hoàn thành */}

@@ -1130,9 +1130,6 @@ class CajonAudioEngine {
     volume = 0.45,
     keyNote?: string
   ): void {
-    const chordProgression = getGuitarProgression(keyNote, feel).bars;
-    const chord = chordProgression[barIndex % chordProgression.length];
-
     let strumMode: "none" | "bass" | "full" | "soft" | "mute" = "none";
     if (timeSignature === "3/4") {
       if (stepInBar === 0) strumMode = "bass";
@@ -1181,6 +1178,9 @@ class CajonAudioEngine {
     }
 
     if (strumMode === "none") return;
+
+    const chordProgression = getGuitarProgression(keyNote, feel).bars;
+    const chord = chordProgression[barIndex % chordProgression.length];
 
     const ctx = this.ensureContext();
     const baseTime = Math.max(ctx.currentTime, time);

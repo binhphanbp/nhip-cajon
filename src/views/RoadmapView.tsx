@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Check, Download, Play, RotateCcw, Upload, Volume2 } from "lucide-react";
+import { Check, Download, Play, RotateCcw, Trash2, Upload, Volume2 } from "lucide-react";
 import { cajonAudio } from "../audio/cajonAudio";
 import { LIVE_BAND_TIPS, SONG_DYNAMIC_MAP } from "../data/curriculum";
 import { GROOVE_PRESETS } from "../data/grooves";
@@ -20,6 +20,7 @@ interface RoadmapViewProps {
   completedTaskIds: string[];
   onToggleTask: (taskId: string) => void;
   sessionLogs: PracticeSessionLog[];
+  onDeleteSessionLog?: (logId: string) => void;
   onOpenDrillInStudio: (
     grooveId: string,
     bpm: number,
@@ -37,6 +38,7 @@ export function RoadmapView({
   completedTaskIds,
   onToggleTask,
   sessionLogs,
+  onDeleteSessionLog,
   onOpenDrillInStudio,
   onExportBackup,
   onImportBackup,
@@ -324,9 +326,21 @@ export function RoadmapView({
                     </p>
                     <p className="text-xs text-muted">{log.dateIso}</p>
                   </div>
-                  <span className="shrink-0 text-sm font-medium tabular-nums text-foreground">
-                    {log.minutes} phút
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="text-sm font-medium tabular-nums text-foreground">
+                      {log.minutes} phút
+                    </span>
+                    {onDeleteSessionLog ? (
+                      <button
+                        type="button"
+                        aria-label={`Xoá nhật ký ${log.grooveName} lúc ${log.dateIso}`}
+                        onClick={() => onDeleteSessionLog(log.id)}
+                        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted outline-hidden transition-colors hover:bg-rose-500/10 hover:text-rose-700"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ul>

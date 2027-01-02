@@ -858,6 +858,10 @@ export function App() {
                 )
               }
               sessionLogs={sessionLogs}
+              onDeleteSessionLog={(logId) => {
+                setSessionLogs((prev) => prev.filter((l) => l.id !== logId));
+                notify("Đã xoá mục nhật ký tập", undefined, "info");
+              }}
               onOpenDrillInStudio={(grooveId, nextBpm, tier = "basic", launchOptions) =>
                 handleSendToStudio(grooveId, tier, nextBpm, launchOptions)
               }
