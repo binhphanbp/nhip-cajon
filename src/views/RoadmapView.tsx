@@ -4,7 +4,13 @@ import { cajonAudio } from "../audio/cajonAudio";
 import { LIVE_BAND_TIPS, SONG_DYNAMIC_MAP } from "../data/curriculum";
 import { GROOVE_PRESETS } from "../data/grooves";
 import { CORO_TECHNIQUE_CARDS, ROADMAP_STAGES } from "../data/roadmap";
-import type { GrooveMastery, GrooveTierKey, PracticeSessionLog, SongItem } from "../types/cajon";
+import type {
+  GrooveMastery,
+  GrooveTierKey,
+  PracticeSessionLog,
+  SongItem,
+  StudioLaunchOptions,
+} from "../types/cajon";
 import { Button, cn } from "../components/ui/Button";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 
@@ -14,7 +20,12 @@ interface RoadmapViewProps {
   completedTaskIds: string[];
   onToggleTask: (taskId: string) => void;
   sessionLogs: PracticeSessionLog[];
-  onOpenDrillInStudio: (grooveId: string, bpm: number, tier?: GrooveTierKey) => void;
+  onOpenDrillInStudio: (
+    grooveId: string,
+    bpm: number,
+    tier?: GrooveTierKey,
+    launchOptions?: StudioLaunchOptions
+  ) => void;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => void;
   onResetAllData: () => void;
@@ -215,7 +226,8 @@ export function RoadmapView({
                               onOpenDrillInStudio(
                                 task.targetGrooveId!,
                                 task.targetBpm!,
-                                task.targetTier ?? "basic"
+                                task.targetTier ?? "basic",
+                                task.launchOptions
                               )
                             }
                             className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-foreground outline-hidden transition-colors hover:bg-button-hover"

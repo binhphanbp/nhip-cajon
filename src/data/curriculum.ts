@@ -1,4 +1,4 @@
-import type { GrooveTierKey, StepCell } from "../types/cajon";
+import type { GrooveTierKey, StepCell, StudioLaunchOptions } from "../types/cajon";
 
 export interface CoroWarmupDrill {
   id: string;
@@ -25,6 +25,7 @@ export interface CoroSyllabusSession {
     tier: GrooveTierKey;
     bpm: number;
     label: string;
+    launchOptions?: StudioLaunchOptions;
   };
 }
 
@@ -207,10 +208,11 @@ export const CORO_SYLLABUS_SESSIONS: CoroSyllabusSession[] = [
     commonMistake:
       "Chỉ học vẹt tay theo cảm tính mà không đếm miệng 1-e-&-a, dẫn đến đánh nhanh dần (rush) hoặc hụt nhịp khi ghép bài lạ.",
     drill: {
-      grooveId: "pop-single-stroke",
+      grooveId: "pop-basic",
       tier: "basic",
-      bpm: 74,
-      label: "Đếm 1-e-&-a trên lưới (74 BPM)",
+      bpm: 72,
+      label: "Nạp lưới Liên 1–2–4 (72 BPM)",
+      launchOptions: { warmupDrillId: "drill-subdivision" },
     },
   },
   {
@@ -230,10 +232,11 @@ export const CORO_SYLLABUS_SESSIONS: CoroSyllabusSession[] = [
     commonMistake:
       "Đánh mọi tiếng đều to như nhau (phẳng lì) khiến nhịp nghe rối, cứng và nhanh mỏi cổ tay sau 2 bài hát.",
     drill: {
-      grooveId: "pop-single-stroke",
-      tier: "variation",
-      bpm: 80,
-      label: "Chạy Single Stroke 16th (80 BPM)",
+      grooveId: "pop-basic",
+      tier: "basic",
+      bpm: 74,
+      label: "Nạp bài Paradiddle (74 BPM)",
+      launchOptions: { warmupDrillId: "drill-paradiddle" },
     },
   },
   {
@@ -323,9 +326,10 @@ export const CORO_SYLLABUS_SESSIONS: CoroSyllabusSession[] = [
       "Đánh câu báo quá dài hoặc tham nhiều tiếng phức tạp dẫn đến quên mất vị trí phách 1, khiến Guitar và ca sĩ bị khựng.",
     drill: {
       grooveId: "pop-basic",
-      tier: "fill",
+      tier: "variation",
       bpm: 88,
-      label: "Tập 3 ô + 1 Câu báo (88 BPM)",
+      label: "Bật sẵn 3 ô + 1 Câu báo (88 BPM)",
+      launchOptions: { autoFill3Plus1: true },
     },
   },
   {
@@ -347,8 +351,8 @@ export const CORO_SYLLABUS_SESSIONS: CoroSyllabusSession[] = [
     drill: {
       grooveId: "slow-rock-68",
       tier: "basic",
-      bpm: 68,
-      label: "Tập Slow Rock 6/8 (68 BPM)",
+      bpm: 54,
+      label: "Tập Slow Rock 6/8 (54 BPM)",
     },
   },
   {
@@ -440,7 +444,8 @@ export const CORO_SYLLABUS_SESSIONS: CoroSyllabusSession[] = [
       grooveId: "pop-basic",
       tier: "variation",
       bpm: 92,
-      label: "Luyện ghép bài + Gap Click (92 BPM)",
+      label: "Bật sẵn Gap Click 3-1 (92 BPM)",
+      launchOptions: { gapClickEnabled: true },
     },
   },
 ];

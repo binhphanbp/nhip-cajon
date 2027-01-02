@@ -98,6 +98,24 @@ export interface RecordedTake {
   mimeType: string;
 }
 
+export interface StudioLaunchOptions {
+  /** Mã bài tập khởi động cổ tay Coro nạp thẳng lên lưới 16 bước */
+  warmupDrillId?: string;
+  /** Tự bật chế độ 3 ô nhịp + 1 Câu báo */
+  autoFill3Plus1?: boolean;
+  /** Tự bật Gap Click (3 ô có · 1 ô im lặng) */
+  gapClickEnabled?: boolean;
+  /** Tự bật Đệm Guitar Acoustic mẫu */
+  guitarEnabled?: boolean;
+  /** Bật/tắt tiếng Cajon mẫu (ví dụ tắt để tự kiểm với Click) */
+  cajonEnabled?: boolean;
+}
+
+export interface StudioLaunchRequest {
+  seq: number;
+  options: StudioLaunchOptions;
+}
+
 export interface StudioContextSong {
   id: string;
   title: string;

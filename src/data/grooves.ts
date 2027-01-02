@@ -297,11 +297,11 @@ export const GROOVE_PRESETS: GroovePreset[] = [
     category: "odd-meter",
     difficulty: "Cơ bản",
     timeSignature: "6/8",
-    defaultBpm: 66,
-    bpmRange: [48, 82],
-    summary: "Nhịp đếm 1-2-3, 4-5-6 đặc trưng cho các bản Slow Rock kinh điển có cảm giác sóng lượn.",
+    defaultBpm: 54,
+    bpmRange: [42, 68],
+    summary: "Nhịp 6/8 sóng lượn (đếm 1-2-3 · 4-5-6 theo 2 phách kép/ô) cho các bản Slow Rock kinh điển.",
     coroTip:
-      "Cảm nhận trọng tâm phách 1 (Bass) và phách 4 (Snare). Đừng đánh phách 2, 3, 5, 6 quá to.",
+      "Cảm nhận trọng tâm phách 1 (Bass) và phách 4 (Snare). Đừng đánh phách 2, 3, 5, 6 quá to; BPM tính theo phách kép.",
     exampleSongs: ["Hạ Trắng", "Thành Phố Buồn", "Nhỏ Ơi"],
     chordFeel: "slowrock",
     tiers: {

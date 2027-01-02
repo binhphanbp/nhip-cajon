@@ -1,4 +1,4 @@
-import type { GrooveTierKey } from "../types/cajon";
+import type { GrooveTierKey, StudioLaunchOptions } from "../types/cajon";
 
 export interface TechniqueCard {
   id: string;
@@ -21,6 +21,7 @@ export interface RoadmapStage {
     targetGrooveId?: string;
     targetTier?: GrooveTierKey;
     targetBpm?: number;
+    launchOptions?: StudioLaunchOptions;
   }[];
 }
 
@@ -80,6 +81,7 @@ export const ROADMAP_STAGES: RoadmapStage[] = [
         targetGrooveId: "pop-basic",
         targetTier: "basic",
         targetBpm: 72,
+        launchOptions: { warmupDrillId: "drill-subdivision" },
       },
       {
         id: "s1-pop",
@@ -97,10 +99,10 @@ export const ROADMAP_STAGES: RoadmapStage[] = [
       },
       {
         id: "s1-slowrock",
-        label: "Giữ nhịp Slow Rock 6/8 ở 68 BPM đều 6 phách 1-2-3 · 4-5-6 (áp dụng Hạ Trắng, Nhỏ Ơi).",
+        label: "Giữ nhịp Slow Rock 6/8 ở 54 BPM phách kép đều 6 tiếng 1-2-3 · 4-5-6 (áp dụng Hạ Trắng, Nhỏ Ơi).",
         targetGrooveId: "slow-rock-68",
         targetTier: "basic",
-        targetBpm: 68,
+        targetBpm: 54,
       },
     ],
   },
@@ -121,8 +123,9 @@ export const ROADMAP_STAGES: RoadmapStage[] = [
         id: "s2-pop-var",
         label: "Bật chế độ 3 ô nhịp + 1 câu báo (Fill-in) trên điệu Pop mà rơi đúng tay Phải về Bass phách 1.",
         targetGrooveId: "pop-basic",
-        targetTier: "fill",
+        targetTier: "variation",
         targetBpm: 92,
+        launchOptions: { autoFill3Plus1: true },
       },
       {
         id: "s2-mute-check",
@@ -130,6 +133,7 @@ export const ROADMAP_STAGES: RoadmapStage[] = [
         targetGrooveId: "pop-basic",
         targetTier: "variation",
         targetBpm: 88,
+        launchOptions: { cajonEnabled: false },
       },
     ],
   },
@@ -171,6 +175,7 @@ export const ROADMAP_STAGES: RoadmapStage[] = [
         targetGrooveId: "pop-basic",
         targetTier: "variation",
         targetBpm: 92,
+        launchOptions: { gapClickEnabled: true },
       },
       {
         id: "s4-dynamic",
@@ -185,6 +190,7 @@ export const ROADMAP_STAGES: RoadmapStage[] = [
         targetGrooveId: "pop-basic",
         targetTier: "variation",
         targetBpm: 94,
+        launchOptions: { guitarEnabled: true },
       },
       {
         id: "s4-setlist",

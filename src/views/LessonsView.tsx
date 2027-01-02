@@ -21,14 +21,21 @@ import {
   RotateCcw,
   RotateCw,
   Search,
+  Square,
   Trash2,
   Video,
+  Volume2,
   X,
 } from "lucide-react";
-import { CORO_SYLLABUS_SESSIONS, type CoroSyllabusSession } from "../data/curriculum";
+import { cajonAudio } from "../audio/cajonAudio";
+import {
+  CORO_SYLLABUS_SESSIONS,
+  CORO_WARMUP_DRILLS,
+  type CoroSyllabusSession,
+} from "../data/curriculum";
 import { GROOVE_PRESETS } from "../data/grooves";
 import { useModalDialog } from "../hooks/useModalDialog";
-import type { GrooveTierKey, VideoLesson } from "../types/cajon";
+import type { GrooveTierKey, StudioLaunchOptions, VideoLesson } from "../types/cajon";
 import { matchesVietnameseQuery } from "../utils/text";
 import {
   extractYouTubePlaylistId,
@@ -71,7 +78,8 @@ interface LessonsViewProps {
     grooveId: string,
     bpm: number,
     targetTab: "studio" | "virtual",
-    tier?: GrooveTierKey
+    tier?: GrooveTierKey,
+    launchOptions?: StudioLaunchOptions
   ) => void;
   onNotify: (title: string, detail?: string, tone?: "success" | "info") => void;
 }
@@ -122,6 +130,61 @@ export function LessonsView({
     () => CORO_SYLLABUS_SESSIONS[0]?.id ?? ""
   );
   const [formPrefill, setFormPrefill] = useState<LessonPrefillDraft | null>(null);
+  const [previewingSessionId, setPreviewingSessionId] = useState<string | null>(null);
+  const syllabusPreviewTimerRef = useRef<number | null>(null);
+
+  const stopSyllabusPreview = useCallback(() => {
+    if (syllabusPreviewTimerRef.current !== null) {
+      window.clearInterval(syllabusPreviewTimerRef.current);
+      syllabusPreviewTimerRef.current = null;
+    }
+    cajonAudio.stopSustainedVoices();
+    setPreviewingSessionId(null);
+  }, []);
+
+  useEffect(() => {
+    return () => stopSyllabusPreview();
+  }, [stopSyllabusPreview]);
+
+  const toggleSyllabusPreview = useCallback(
+    (session: CoroSyllabusSession) => {
+      if (previewingSessionId === session.id) {
+        stopSyllabusPreview();
+        return;
+      }
+      stopSyllabusPreview();
+
+      const warmupId = session.drill.launchOptions?.warmupDrillId;
+      const warmup = warmupId ? CORO_WARMUP_DRILLS.find((d) => d.id === warmupId) : undefined;
+      const groove = GROOVE_PRESETS.find((g) => g.id === session.drill.grooveId) ?? GROOVE_PRESETS[0];
+      const steps = warmup ? warmup.steps : groove.tiers[session.drill.tier].steps;
+      const ts = warmup ? "4/4" : groove.timeSignature;
+      const previewBpm = session.drill.bpm;
+      const stepDuration = ts === "6/8" ? 60 / (previewBpm * 6) : 60 / (previewBpm * 4);
+
+      const ctx = cajonAudio.ensureContext();
+      let stepIdx = 0;
+      let nextTime = ctx.currentTime + 0.04;
+      setPreviewingSessionId(session.id);
+
+      syllabusPreviewTimerRef.current = window.setInterval(() => {
+        if (nextTime < ctx.currentTime - 0.15) {
+          nextTime = ctx.currentTime + 0.04;
+        }
+        while (nextTime < ctx.currentTime + 0.1) {
+          const cell = steps[stepIdx];
+          if (cell) {
+            if (cell.bass > 0) cajonAudio.triggerBass(nextTime, cell.bass === 2 ? 1 : 0.78, 0.85);
+            if (cell.snare > 0) cajonAudio.triggerSnare(nextTime, cell.snare === 2 ? 1 : 0.78, 0.85);
+            if (cell.ghost > 0) cajonAudio.triggerGhost(nextTime, 0.85);
+          }
+          nextTime += stepDuration;
+          stepIdx = (stepIdx + 1) % steps.length;
+        }
+      }, 25);
+    },
+    [previewingSessionId, stopSyllabusPreview]
+  );
 
   const [selectedLessonId, setSelectedLessonId] = useState<string>(() => lessons[0]?.id ?? "");
   const [searchQuery, setSearchQuery] = useState("");
@@ -364,7 +427,10 @@ export function LessonsView({
           <SegmentedControl<LessonsSubTab>
             ariaLabel="Chọn chế độ xem Bài giảng Coro"
             value={subTab}
-            onChange={setSubTab}
+            onChange={(next) => {
+              stopSyllabusPreview();
+              setSubTab(next);
+            }}
             options={[
               {
                 value: "syllabus",
@@ -465,13 +531,12 @@ export function LessonsView({
                       className="group flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 text-left outline-hidden"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-md bg-primary-light px-2 py-0.5 font-mono text-xs font-semibold text-primary">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="shrink-0 rounded-md bg-primary-light px-2 py-0.5 font-mono text-xs font-semibold text-primary">
                             Buổi {session.sessionNumber}
                           </span>
-                          <span className="text-xs text-muted">{session.partLabel}</span>
-                          <span className="text-xs tabular-nums text-muted">
-                            · {session.durationMin} phút
+                          <span className="text-xs text-pretty tabular-nums text-muted">
+                            {session.partLabel} · {session.durationMin} phút
                           </span>
                         </div>
                         <h3
@@ -530,34 +595,45 @@ export function LessonsView({
                           {session.commonMistake}
                         </p>
 
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2 xl:flex xl:flex-wrap xl:items-center">
                           <Button
                             variant="primary"
                             icon={Disc3}
                             className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
-                            onClick={() =>
+                            onClick={() => {
+                              stopSyllabusPreview();
                               onPracticeLesson(
                                 session.drill.grooveId,
                                 session.drill.bpm,
                                 "studio",
-                                session.drill.tier
-                              )
-                            }
+                                session.drill.tier,
+                                session.drill.launchOptions
+                              );
+                            }}
                           >
                             {session.drill.label}
+                          </Button>
+                          <Button
+                            variant={previewingSessionId === session.id ? "secondary" : "outline"}
+                            icon={previewingSessionId === session.id ? Square : Volume2}
+                            className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
+                            onClick={() => toggleSyllabusPreview(session)}
+                          >
+                            {previewingSessionId === session.id ? "Dừng nghe" : "Nghe thử nhịp"}
                           </Button>
                           <Button
                             variant="outline"
                             icon={Drum}
                             className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
-                            onClick={() =>
+                            onClick={() => {
+                              stopSyllabusPreview();
                               onPracticeLesson(
                                 session.drill.grooveId,
                                 session.drill.bpm,
                                 "virtual",
                                 session.drill.tier
-                              )
-                            }
+                              );
+                            }}
                           >
                             Gõ trên Trống ảo
                           </Button>
@@ -567,6 +643,7 @@ export function LessonsView({
                               icon={Play}
                               className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
                               onClick={() => {
+                                stopSyllabusPreview();
                                 setSelectedLessonId(matchedVideo.id);
                                 setSubTab("videos");
                               }}
@@ -579,6 +656,7 @@ export function LessonsView({
                               icon={Video}
                               className="h-9 min-h-9 rounded-lg px-3 py-1 text-xs"
                               onClick={() => {
+                                stopSyllabusPreview();
                                 setEditingLesson(null);
                                 setFormPrefill({
                                   title: `Buổi ${session.sessionNumber} - ${session.title}`,

@@ -34,6 +34,7 @@ import type {
   RecordedTake,
   StepCell,
   StudioContextSong,
+  StudioLaunchRequest,
   TimeSignature,
 } from "../types/cajon";
 import {
@@ -56,6 +57,8 @@ interface PracticeStudioViewProps {
   onChangeTier: (tier: GrooveTierKey) => void;
   notationMode: NotationMode;
   onChangeNotationMode: (mode: NotationMode) => void;
+  launchRequest?: StudioLaunchRequest | null;
+  onConsumeLaunchRequest?: () => void;
   activeSong: StudioContextSong | null;
   onDismissSong: () => void;
   localBackingTrack: LocalBackingTrack | null;
@@ -122,6 +125,8 @@ export function PracticeStudioView({
   onChangeTier,
   notationMode,
   onChangeNotationMode,
+  launchRequest,
+  onConsumeLaunchRequest,
   activeSong,
   onDismissSong,
   localBackingTrack,
@@ -178,13 +183,59 @@ export function PracticeStudioView({
     cloneSteps(preset.tiers[activeTier].steps)
   );
   const [isCustomPattern, setIsCustomPattern] = useState(false);
+  const [activeWarmupId, setActiveWarmupId] = useState<string | null>(null);
+  const pendingWarmupIdRef = useRef<string | null>(null);
+  const lastLaunchSeqRef = useRef<number>(0);
 
-  // Đồng bộ lưới khi đổi điệu hoặc đổi nấc
+  // Đồng bộ lưới khi đổi điệu hoặc đổi nấc (bảo toàn bài khởi động nếu vừa chuyển về 4/4 để nạp bài khởi động)
   useEffect(() => {
+    if (pendingWarmupIdRef.current) {
+      const drill = CORO_WARMUP_DRILLS.find((d) => d.id === pendingWarmupIdRef.current);
+      if (drill && preset.timeSignature === "4/4") {
+        pendingWarmupIdRef.current = null;
+        setEditableSteps(cloneSteps(drill.steps));
+        setIsCustomPattern(true);
+        setActiveWarmupId(drill.id);
+        return;
+      }
+    }
     setEditableSteps(cloneSteps(preset.tiers[activeTier].steps));
     setIsCustomPattern(false);
     setActiveWarmupId(null);
   }, [preset, activeTier]);
+
+  const onConsumeLaunchRequestRef = useRef(onConsumeLaunchRequest);
+  onConsumeLaunchRequestRef.current = onConsumeLaunchRequest;
+
+  // Áp dụng cấu hình bài tập tự động khi nhảy từ Giáo trình 12 buổi hoặc Lộ trình 4 chặng
+  useEffect(() => {
+    if (!launchRequest || launchRequest.seq === lastLaunchSeqRef.current) return;
+    lastLaunchSeqRef.current = launchRequest.seq;
+    const opts = launchRequest.options;
+
+    if (opts.autoFill3Plus1 !== undefined) setAutoFill3Plus1(opts.autoFill3Plus1);
+    if (opts.gapClickEnabled !== undefined) setGapClickEnabled(opts.gapClickEnabled);
+    if (opts.guitarEnabled !== undefined) setGuitarEnabled(opts.guitarEnabled);
+    if (opts.cajonEnabled !== undefined) setCajonEnabled(opts.cajonEnabled);
+
+    if (opts.warmupDrillId) {
+      const drill = CORO_WARMUP_DRILLS.find((d) => d.id === opts.warmupDrillId);
+      if (drill) {
+        setAutoFill3Plus1(false);
+        setShowSticking(true);
+        if (preset.timeSignature !== "4/4") {
+          pendingWarmupIdRef.current = drill.id;
+          onSelectGroove("pop-basic");
+        } else {
+          pendingWarmupIdRef.current = null;
+          setEditableSteps(cloneSteps(drill.steps));
+          setIsCustomPattern(true);
+          setActiveWarmupId(drill.id);
+        }
+      }
+    }
+    onConsumeLaunchRequestRef.current?.();
+  }, [launchRequest, preset.timeSignature, onSelectGroove]);
 
   // Đặt lại vị trí nhịp & đích Speed Trainer khi chuyển sang điệu khác
   useEffect(() => {
@@ -859,6 +910,7 @@ export function PracticeStudioView({
       return next;
     });
     setIsCustomPattern(true);
+    setActiveWarmupId(null);
   };
 
   const hasAnyStepHit = useMemo(
@@ -871,33 +923,38 @@ export function PracticeStudioView({
       prev.map(() => ({ bass: 0, snare: 0, ghost: 0, hand: "" }))
     );
     setIsCustomPattern(true);
+    setActiveWarmupId(null);
     onNotify("Đã xoá trắng lưới nhịp", "Chạm từng ô để tự ghép câu trống mới.");
   };
 
   const resetPatternToPreset = () => {
+    pendingWarmupIdRef.current = null;
     setEditableSteps(cloneSteps(preset.tiers[activeTier].steps));
     setIsCustomPattern(false);
     setActiveWarmupId(null);
     onNotify("Đã khôi phục mẫu gốc", `${preset.shortName} · ${activeTier === "basic" ? "Mẫu gốc" : activeTier === "variation" ? "Biến thể" : "Câu báo"}`);
   };
 
-  const [activeWarmupId, setActiveWarmupId] = useState<string | null>(null);
-
   const handleLoadWarmupDrill = (drill: CoroWarmupDrill) => {
-    if (preset.timeSignature !== "4/4") {
-      onSelectGroove("pop-basic");
-    }
     onChangeBpm(drill.recommendedBpm);
     setAutoFill3Plus1(false);
     setShowSticking(true);
-    setActiveWarmupId(drill.id);
-    // Chờ 1 microtask nếu vừa đổi sang điệu 4/4 để không bị effect preset ghi đè lưới
-    requestAnimationFrame(() => {
+    if (preset.timeSignature !== "4/4") {
+      pendingWarmupIdRef.current = drill.id;
+      onSelectGroove("pop-basic");
+    } else {
+      pendingWarmupIdRef.current = null;
       setEditableSteps(cloneSteps(drill.steps));
       setIsCustomPattern(true);
-    });
+      setActiveWarmupId(drill.id);
+    }
     onNotify(`Đã nạp bài khởi động: ${drill.name}`, `${drill.recommendedBpm} BPM · ${drill.stickingHint}`, "success");
   };
+
+  const activeWarmupDrill = useMemo(
+    () => (activeWarmupId ? CORO_WARMUP_DRILLS.find((d) => d.id === activeWarmupId) ?? null : null),
+    [activeWarmupId]
+  );
 
   // Ghi âm tự kiểm bằng MediaRecorder
   const startRecording = async () => {
@@ -1562,11 +1619,18 @@ export function PracticeStudioView({
       <section className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
         <header className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-foreground">
-              Lưới tiết tấu tương tác
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-foreground">
+                {activeWarmupDrill ? `Bài khởi động: ${activeWarmupDrill.name}` : "Lưới tiết tấu tương tác"}
+              </h2>
+              {activeWarmupDrill ? (
+                <span className="rounded-full bg-primary-light px-2.5 py-0.5 text-xs font-medium text-primary">
+                  Khởi động cổ tay
+                </span>
+              ) : null}
+            </div>
             <p className="mt-1 text-sm text-pretty text-muted">
-              {preset.tiers[activeTier].description}
+              {activeWarmupDrill ? activeWarmupDrill.goal : preset.tiers[activeTier].description}
             </p>
           </div>
 
@@ -1685,7 +1749,9 @@ export function PracticeStudioView({
                       : activeTier
                   ].vocalText}
           </p>
-          <p className="text-pretty">{preset.coroTip}</p>
+          <p className="text-pretty">
+            {activeWarmupDrill ? activeWarmupDrill.stickingHint : preset.coroTip}
+          </p>
         </div>
       </section>
 

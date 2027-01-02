@@ -35,6 +35,7 @@ interface CoroCajonDrumProps {
     zone: CajonZoneId,
     coords: { xPct: number; yPct: number; velocityScale: number }
   ) => void;
+  onMisplacedLowerTap?: () => void;
   onToggleHeel: () => void;
 }
 
@@ -170,6 +171,7 @@ export function CoroCajonDrum({
   guidedZones,
   impacts,
   onStrikeZone,
+  onMisplacedLowerTap,
   onToggleHeel,
 }: CoroCajonDrumProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -688,6 +690,19 @@ export function CoroCajonDrum({
             ) : null}
           </button>
         </div>
+
+        {/* Lớp 5: Vùng nhắc sư phạm khi người mới vô tình chạm thấp xuống nửa dưới gần logo CORO / lỗ thoát âm */}
+        {onMisplacedLowerTap ? (
+          <div
+            data-cajon-lower-guard
+            onPointerDown={(e) => {
+              if (e.pointerType === "mouse" && e.button !== 0) return;
+              onMisplacedLowerTap();
+            }}
+            className="absolute top-[62%] left-[16%] h-[28%] w-[68%] cursor-default touch-none"
+            aria-hidden="true"
+          />
+        ) : null}
       </div>
 
       {/* Bộ Hi-Hat Cymbal đi kèm (Đóng / Mở / Đạp Pedal có Choke ngắt tiếng thật) */}

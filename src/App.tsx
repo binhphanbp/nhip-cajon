@@ -13,6 +13,8 @@ import type {
   RecordedTake,
   SongItem,
   StudioContextSong,
+  StudioLaunchOptions,
+  StudioLaunchRequest,
   VideoLesson,
 } from "./types/cajon";
 import {
@@ -198,6 +200,8 @@ export function App() {
   );
 
   const [activeSong, setActiveSong] = useState<StudioContextSong | null>(null);
+  const [studioLaunchRequest, setStudioLaunchRequest] = useState<StudioLaunchRequest | null>(null);
+  const launchSeqRef = useRef(0);
   const [localBackingTrack, setLocalBackingTrack] = useState<LocalBackingTrack | null>(null);
   const [songMixWithGroove, setSongMixWithGroove] = useState(false);
   const [songMixClickEnabled, setSongMixClickEnabled] = useState(false);
@@ -211,6 +215,14 @@ export function App() {
     const alreadyMigratedV2 = (() => {
       try {
         return window.localStorage.getItem("cajon_songs_migrated_v2") === "1";
+      } catch {
+        return true;
+      }
+    })();
+
+    const alreadyMigratedV3 = (() => {
+      try {
+        return window.localStorage.getItem("cajon_songs_migrated_v3") === "1";
       } catch {
         return true;
       }
@@ -239,6 +251,11 @@ export function App() {
           }
         }
 
+        if (!alreadyMigratedV3 && song.id === "song-4" && song.title === "Hạ Trắng" && song.bpm === 68) {
+          changed = true;
+          return { ...song, bpm: fresh.bpm, structureNote: fresh.structureNote };
+        }
+
         if (!song.referenceUrl && fresh.referenceUrl) {
           changed = true;
           return { ...song, referenceUrl: fresh.referenceUrl };
@@ -259,6 +276,14 @@ export function App() {
           window.localStorage.setItem("cajon_songs_migrated_v2", "1");
         } catch {
           // Ignore storage quota issues
+        }
+      }
+
+      if (!alreadyMigratedV3) {
+        try {
+          window.localStorage.setItem("cajon_songs_migrated_v3", "1");
+        } catch {
+          // Ignore
         }
       }
 
@@ -299,20 +324,32 @@ export function App() {
     [activeTab]
   );
 
-  const handleSendToStudio = (grooveId: string, tier: GrooveTierKey, nextBpm: number) => {
+  const handleSendToStudio = (
+    grooveId: string,
+    tier: GrooveTierKey,
+    nextBpm: number,
+    launchOptions?: StudioLaunchOptions
+  ) => {
     setSelectedGrooveId(grooveId);
     setActiveTier(tier);
     setBpm(nextBpm);
     setActiveSong(null);
+    if (launchOptions) {
+      launchSeqRef.current += 1;
+      setStudioLaunchRequest({ seq: launchSeqRef.current, options: launchOptions });
+    } else {
+      setStudioLaunchRequest(null);
+    }
     navigateTab("studio");
     const found = GROOVE_PRESETS.find((g) => g.id === grooveId);
-    notify("Đã mở điệu trong Phòng tập", found ? `${found.name} · ${nextBpm} BPM` : undefined, "success");
+    notify("Đã mở bài tập trong Phòng tập", found ? `${found.name} · ${nextBpm} BPM` : undefined, "success");
   };
 
   const handlePracticeSong = (song: SongItem) => {
     setSelectedGrooveId(song.grooveId);
     setBpm(song.bpm);
     setActiveTier("variation");
+    setStudioLaunchRequest(null);
     setActiveSong({
       id: song.id,
       title: song.title,
@@ -415,16 +452,23 @@ export function App() {
     grooveId: string,
     nextBpm: number,
     targetTab: "studio" | "virtual",
-    tier: GrooveTierKey = "basic"
+    tier: GrooveTierKey = "basic",
+    launchOptions?: StudioLaunchOptions
   ) => {
     setSelectedGrooveId(grooveId);
     setBpm(nextBpm);
     setActiveTier(tier);
     setActiveSong(null);
+    if (targetTab === "studio" && launchOptions) {
+      launchSeqRef.current += 1;
+      setStudioLaunchRequest({ seq: launchSeqRef.current, options: launchOptions });
+    } else {
+      setStudioLaunchRequest(null);
+    }
     navigateTab(targetTab);
     const found = GROOVE_PRESETS.find((g) => g.id === grooveId);
     notify(
-      targetTab === "virtual" ? "Đã mở điệu trên Trống Coro ảo" : "Đã mở điệu trong Phòng tập",
+      targetTab === "virtual" ? "Đã mở điệu trên Trống Coro ảo" : "Đã mở bài tập trong Phòng tập",
       found ? `${found.name} · ${nextBpm} BPM` : undefined,
       "success"
     );
@@ -625,6 +669,8 @@ export function App() {
               onChangeTier={setActiveTier}
               notationMode={notationMode}
               onChangeNotationMode={setNotationMode}
+              launchRequest={studioLaunchRequest}
+              onConsumeLaunchRequest={() => setStudioLaunchRequest(null)}
               activeSong={activeSong}
               onDismissSong={() => setActiveSong(null)}
               localBackingTrack={localBackingTrack}
@@ -806,8 +852,8 @@ export function App() {
                 )
               }
               sessionLogs={sessionLogs}
-              onOpenDrillInStudio={(grooveId, nextBpm, tier = "basic") =>
-                handleSendToStudio(grooveId, tier, nextBpm)
+              onOpenDrillInStudio={(grooveId, nextBpm, tier = "basic", launchOptions) =>
+                handleSendToStudio(grooveId, tier, nextBpm, launchOptions)
               }
               onExportBackup={handleExportBackup}
               onImportBackup={handleImportBackup}

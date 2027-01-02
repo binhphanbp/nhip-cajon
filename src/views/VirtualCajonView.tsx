@@ -228,6 +228,27 @@ export function VirtualCajonView({
   } | null>(null);
   const tapTimesRef = useRef<number[]>([]);
   const [tapFeedback, setTapFeedback] = useState(false);
+  const [lowerZoneCoachTip, setLowerZoneCoachTip] = useState(false);
+  const lowerCoachTimerRef = useRef<number | null>(null);
+
+  const handleMisplacedLowerTap = useCallback(() => {
+    setLowerZoneCoachTip(true);
+    setActiveZones((prev) => ({ ...prev, bass: Date.now() }));
+    const prevTimer = zoneTimersRef.current.bass;
+    if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+    zoneTimersRef.current.bass = window.setTimeout(() => {
+      setActiveZones((prev) => {
+        const next = { ...prev };
+        delete next.bass;
+        return next;
+      });
+    }, 650);
+    if (lowerCoachTimerRef.current !== null) window.clearTimeout(lowerCoachTimerRef.current);
+    lowerCoachTimerRef.current = window.setTimeout(() => {
+      setLowerZoneCoachTip(false);
+      lowerCoachTimerRef.current = null;
+    }, 3800);
+  }, []);
 
   // Chấm độ chuẩn nhịp thời gian thực (±ms)
   const [lastEval, setLastEval] = useState<HitEvaluation | null>(null);
@@ -501,6 +522,7 @@ export function VirtualCajonView({
       });
       impactTimersRef.current.forEach((t) => window.clearTimeout(t));
       impactTimersRef.current.clear();
+      if (lowerCoachTimerRef.current !== null) window.clearTimeout(lowerCoachTimerRef.current);
     };
   }, [stopAccompaniment]);
 
@@ -1161,7 +1183,11 @@ export function VirtualCajonView({
           {/* Dải phản hồi cú gõ & chấm nhịp tức thì */}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-background px-3 py-2 text-xs">
             <div className="flex min-w-0 items-center gap-2">
-              {lastStrike ? (
+              {lowerZoneCoachTip ? (
+                <span className="font-medium text-pretty text-amber-800">
+                  Vùng đánh tay chuẩn Coro ở nửa trên: Kick tại 1/3 trên–giữa, Snare sát mép trên (nửa dưới chỉ để đặt gót chân).
+                </span>
+              ) : lastStrike ? (
                 <>
                   <span className="font-semibold text-foreground">
                     {lastStrike.heel ? "Bass Bịt Gót" : ZONE_LABELS[lastStrike.zone].short}
@@ -1223,6 +1249,7 @@ export function VirtualCajonView({
               guidedZones={guidedZones}
               impacts={impacts}
               onStrikeZone={(zone, { xPct, yPct, velocityScale }) => {
+                setLowerZoneCoachTip(false);
                 const baseVel = DYNAMIC_VELOCITY[dynamicLevel];
                 strikeZone(zone, {
                   xPct,
@@ -1230,6 +1257,7 @@ export function VirtualCajonView({
                   velocity: Math.max(0.45, Math.min(1.2, baseVel * velocityScale)),
                 });
               }}
+              onMisplacedLowerTap={handleMisplacedLowerTap}
               onToggleHeel={() => setHeelMuted((prev) => !prev)}
             />
           </div>

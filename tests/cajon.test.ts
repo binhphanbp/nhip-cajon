@@ -649,7 +649,45 @@ test("CORO_TECHNIQUE_CARDS & CORO_SYLLABUS: kiến thức thế tay, 12 buổi g
   assert.equal(valseSong?.title, "Em Dạo Này");
   const slowRockSong = DEFAULT_SONGS.find((s) => s.grooveId === "slow-rock-68");
   assert.equal(slowRockSong?.title, "Hạ Trắng");
+  assert.equal(slowRockSong?.bpm, 52);
   const slowSurfSong = DEFAULT_SONGS.find((s) => s.grooveId === "slow-surf-44");
   assert.ok(slowSurfSong?.title.includes("Diễm Xưa"));
+
+  // Kiểm tra BPM Slow Rock 6/8 tính đúng theo phách đen chấm (dotted-quarter) và toàn bộ launchOptions hợp lệ
+  const slowRockPreset = GROOVE_PRESETS.find((g) => g.id === "slow-rock-68");
+  assert.equal(slowRockPreset?.defaultBpm, 54);
+  assert.deepEqual(slowRockPreset?.bpmRange, [42, 68]);
+
+  const validWarmupIds = new Set(CORO_WARMUP_DRILLS.map((d) => d.id));
+  for (const s of CORO_SYLLABUS_SESSIONS) {
+    const wid = s.drill.launchOptions?.warmupDrillId;
+    if (wid) {
+      assert.ok(validWarmupIds.has(wid), `Buổi ${s.sessionNumber}: warmupDrillId không hợp lệ (${wid})`);
+    }
+  }
+  for (const stage of ROADMAP_STAGES) {
+    for (const t of stage.tasks) {
+      const wid = t.launchOptions?.warmupDrillId;
+      if (wid) {
+        assert.ok(validWarmupIds.has(wid), `Task ${t.id}: warmupDrillId không hợp lệ (${wid})`);
+      }
+    }
+  }
+  assert.equal(
+    CORO_SYLLABUS_SESSIONS.find((s) => s.id === "syl-02")?.drill.launchOptions?.warmupDrillId,
+    "drill-subdivision"
+  );
+  assert.equal(
+    CORO_SYLLABUS_SESSIONS.find((s) => s.id === "syl-03")?.drill.launchOptions?.warmupDrillId,
+    "drill-paradiddle"
+  );
+  assert.equal(
+    CORO_SYLLABUS_SESSIONS.find((s) => s.id === "syl-07")?.drill.launchOptions?.autoFill3Plus1,
+    true
+  );
+  assert.equal(
+    CORO_SYLLABUS_SESSIONS.find((s) => s.id === "syl-12")?.drill.launchOptions?.gapClickEnabled,
+    true
+  );
 });
 
