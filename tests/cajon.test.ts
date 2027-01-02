@@ -207,6 +207,11 @@ test("SongSync phase-lock engine: khóa mốc phách 1, co giãn theo tốc đ�
   assert.equal(seekRes.jumped, true);
   assert.equal(seekRes.anchor.mediaSec, 35.0);
 
+  // Chu kỳ 3+1 Auto Fill: barIndex phải lặp chuẩn 0,1,2,3 ở các ô nhịp sau (ví dụ ô 4 và ô 8 đều là 3)
+  assert.equal(getSongGridPositionForStep(16 * 3, 0, 92, "4/4", 16).barIndex, 3);
+  assert.equal(getSongGridPositionForStep(16 * 7, 0, 92, "4/4", 16).barIndex, 3);
+  assert.equal(getSongGridPositionForStep(16 * 4, 0, 92, "4/4", 16).barIndex, 0);
+
   assert.equal(formatBeatOffsetClock(16.42), "00:16.42");
   assert.equal(formatBeatOffsetClock(75.5), "01:15.50");
 });
@@ -402,6 +407,16 @@ test("Virtual Cajon timing engine: chấm chuẩn nhịp ±ms, phân tích chạ
   const ghostOnSnare = evaluateHitTiming(1.505, "ghost-l", targets);
   assert.equal(ghostOnSnare.grade, "wrong-zone");
   assert.equal(ghostOnSnare.matchedTargetId, null);
+
+  // Hi-Hat Đóng / Pedal Chick khớp chuẩn với bước Ghost (g)
+  const ghostTargets: ExpectedHitTarget[] = [
+    { id: "g1", time: 3.0, step: 2, needsBass: false, needsSnare: false, needsGhost: true, matched: false },
+  ];
+  const hhClosedOnGhost = evaluateHitTiming(3.012, "hihat-closed", ghostTargets);
+  assert.equal(hhClosedOnGhost.grade, "perfect");
+  assert.equal(hhClosedOnGhost.matchedTargetId, "g1");
+  markTargetVoiceMatched(ghostTargets[0], "hihat-closed");
+  assert.equal(ghostTargets[0].matched, true);
 
   // Đánh đôi B+S (Disco / Bossa): đánh Bass rồi Snare lệch 8ms đều phải ăn khớp chuẩn
   const dualTargets: ExpectedHitTarget[] = [

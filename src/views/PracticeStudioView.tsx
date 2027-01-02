@@ -549,6 +549,15 @@ export function PracticeStudioView({
     };
   }, [stopPlayback]);
 
+  // Khi bật Ghép trống mẫu + Nhạc trong Phòng tập, tự bật tiếng Cajon mẫu 1 lần nếu đang tắt (vẫn cho tắt lại thủ công)
+  const prevMixRef = useRef(false);
+  useEffect(() => {
+    if (songMixWithGroove && !prevMixRef.current) {
+      setCajonEnabled(true);
+    }
+    prevMixRef.current = songMixWithGroove;
+  }, [songMixWithGroove]);
+
   // Bộ lập lịch khóa pha theo nhạc bài (khi bật Ghép trống mẫu + Nhạc trong SongBackingPlayer)
   useEffect(() => {
     if (!isSongMixActive) return;
@@ -949,6 +958,19 @@ export function PracticeStudioView({
       recorder.start();
       setIsRecording(true);
     } catch {
+      if (micSourceRef.current) {
+        micSourceRef.current.disconnect();
+        micSourceRef.current = null;
+      }
+      if (micStreamRef.current) {
+        micStreamRef.current.getTracks().forEach((t) => t.stop());
+        micStreamRef.current = null;
+      }
+      if (micRafRef.current) {
+        cancelAnimationFrame(micRafRef.current);
+        micRafRef.current = 0;
+      }
+      setMicLevel(0);
       setMicError(
         "Không truy cập được micro. Hãy cấp quyền Micro cho trình duyệt rồi bấm thử lại."
       );
@@ -1905,7 +1927,10 @@ export function PracticeStudioView({
               <div className="grid grid-cols-2 gap-2 border-t border-border pt-4">
                 <button
                   type="button"
-                  onPointerDown={() => cajonAudio.triggerZone("snare-l", 1, cajonVolume / 100)}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === "mouse" && e.button !== 0) return;
+                    cajonAudio.triggerZone("snare-l", 1, cajonVolume / 100);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
@@ -1919,7 +1944,10 @@ export function PracticeStudioView({
                 </button>
                 <button
                   type="button"
-                  onPointerDown={() => cajonAudio.triggerZone("snare-r", 1, cajonVolume / 100)}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === "mouse" && e.button !== 0) return;
+                    cajonAudio.triggerZone("snare-r", 1, cajonVolume / 100);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
@@ -1933,7 +1961,10 @@ export function PracticeStudioView({
                 </button>
                 <button
                   type="button"
-                  onPointerDown={() => cajonAudio.triggerZone("ghost-l", 1, cajonVolume / 100)}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === "mouse" && e.button !== 0) return;
+                    cajonAudio.triggerZone("ghost-l", 1, cajonVolume / 100);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
@@ -1947,7 +1978,10 @@ export function PracticeStudioView({
                 </button>
                 <button
                   type="button"
-                  onPointerDown={() => cajonAudio.triggerZone("bass", 1, cajonVolume / 100)}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === "mouse" && e.button !== 0) return;
+                    cajonAudio.triggerZone("bass", 1, cajonVolume / 100);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();

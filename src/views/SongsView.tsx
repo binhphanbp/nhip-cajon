@@ -174,7 +174,7 @@ function RowActionMenu({ song, onEdit, onChangeStatus, onRequestDelete }: RowAct
                   <a
                     href={song.referenceUrl}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     role="menuitem"
                     onMouseEnter={(e) => e.currentTarget.focus()}
                     onClick={() => setOpen(false)}

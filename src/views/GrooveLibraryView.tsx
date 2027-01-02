@@ -50,6 +50,7 @@ export function GrooveLibraryView({
       window.clearInterval(previewTimerRef.current);
       previewTimerRef.current = null;
     }
+    cajonAudio.stopSustainedVoices();
     setPreviewingKey(null);
   };
 

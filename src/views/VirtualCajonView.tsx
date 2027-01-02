@@ -801,6 +801,28 @@ export function VirtualCajonView({
         return;
       }
 
+      if (lower === "m") {
+        e.preventDefault();
+        setSampleGuideEnabled((prev) => !prev);
+        return;
+      }
+
+      if (e.key === "ArrowRight") {
+        if (target?.closest('[role="slider"], [role="radio"], [role="radiogroup"], [role="tab"], [role="tablist"]')) {
+          return;
+        }
+        onChangeBpm(Math.min(180, stateRef.current.bpm + 1));
+        return;
+      }
+
+      if (e.key === "ArrowLeft") {
+        if (target?.closest('[role="slider"], [role="radio"], [role="radiogroup"], [role="tab"], [role="tablist"]')) {
+          return;
+        }
+        onChangeBpm(Math.max(40, stateRef.current.bpm - 1));
+        return;
+      }
+
       const mapped = KEY_TO_STRIKE[lower];
       if (mapped) {
         e.preventDefault();
@@ -833,7 +855,7 @@ export function VirtualCajonView({
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleWindowBlur);
     };
-  }, [handleTogglePlay, strikeZone]);
+  }, [handleTogglePlay, onChangeBpm, strikeZone]);
 
   const grooveSteps = preset.tiers[activeTier].steps;
   const guidedZones = useMemo(() => {

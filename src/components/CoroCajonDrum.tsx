@@ -427,6 +427,7 @@ export function CoroCajonDrum({
     zone: CajonZoneId,
     e: React.PointerEvent<HTMLButtonElement>
   ) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
     const stageEl = e.currentTarget.closest<HTMLElement>("[data-cajon-stage]");
     const btnRect = e.currentTarget.getBoundingClientRect();
@@ -706,6 +707,7 @@ export function CoroCajonDrum({
               data-cajon-zone={item.zone}
               aria-label={`${item.title} phím ${item.keyHint}`}
               onPointerDown={(e) => {
+                if (e.pointerType === "mouse" && e.button !== 0) return;
                 e.preventDefault();
                 const def = ZONE_DEFAULT_COORDS[item.zone];
                 onStrikeZone(item.zone, { xPct: def.xPct, yPct: def.yPct, velocityScale: 1 });

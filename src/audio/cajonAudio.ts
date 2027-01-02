@@ -214,11 +214,19 @@ class CajonAudioEngine {
   private rawFetches = new Map<string, Promise<ArrayBuffer | null>>();
   private banks: Partial<Record<SampleGroupKey, AudioBuffer[]>> = {};
   private sampleStatus: SampleBankStatus = "idle";
-  private decodeStarted = false;
+  private decodingInFlight = false;
+  private lastDecodeAttemptMs = 0;
   private statusListeners = new Set<(status: SampleBankStatus) => void>();
   private rrCounters: Partial<Record<string, number>> = {};
+  private pannerPool = new Map<number, StereoPannerNode>();
 
   private activeOpenHats: ActiveChokeVoice[] = [];
+
+  private hasAllSampleGroups(): boolean {
+    return (Object.keys(SAMPLE_MANIFEST) as SampleGroupKey[]).every(
+      (g) => (this.banks[g]?.length ?? 0) > 0
+    );
+  }
 
   public getSampleStatus(): SampleBankStatus {
     return this.sampleStatus;
@@ -267,45 +275,55 @@ class CajonAudioEngine {
       }
     });
 
-    if (this.ctx && !this.decodeStarted) {
+    if (this.ctx && !this.decodingInFlight && !this.hasAllSampleGroups()) {
       void this.decodeAllSamples(this.ctx);
     }
   }
 
   private async decodeAllSamples(ctx: AudioContext): Promise<void> {
-    if (this.decodeStarted) return;
-    this.decodeStarted = true;
+    if (this.decodingInFlight || this.hasAllSampleGroups()) return;
+    const now = Date.now();
+    if (this.lastDecodeAttemptMs > 0 && now - this.lastDecodeAttemptMs < 5000) return;
+
+    this.decodingInFlight = true;
+    this.lastDecodeAttemptMs = now;
     this.preloadSamples();
 
     let decodedAny = false;
-    const groups = Object.keys(SAMPLE_MANIFEST) as SampleGroupKey[];
-
-    await Promise.all(
-      groups.map(async (group) => {
-        const { files, targetPeak } = SAMPLE_MANIFEST[group];
-        const decodedList = await Promise.all(
-          files.map(async (relPath) => {
-            try {
-              const rawBuf = await this.rawFetches.get(relPath);
-              if (!rawBuf) return null;
-              const copy = rawBuf.slice(0);
-              const decoded = await ctx.decodeAudioData(copy);
-              return trimAndNormalizeBuffer(ctx, decoded, targetPeak);
-            } catch {
-              return null;
-            }
-          })
-        );
-        const valid = decodedList.filter((b): b is AudioBuffer => b !== null);
-        if (valid.length > 0) {
-          this.banks[group] = valid;
-          decodedAny = true;
-        }
-      })
+    const missingGroups = (Object.keys(SAMPLE_MANIFEST) as SampleGroupKey[]).filter(
+      (g) => (this.banks[g]?.length ?? 0) === 0
     );
 
-    if (decodedAny) {
-      this.setSampleStatus("ready");
+    try {
+      await Promise.all(
+        missingGroups.map(async (group) => {
+          const { files, targetPeak } = SAMPLE_MANIFEST[group];
+          const decodedList = await Promise.all(
+            files.map(async (relPath) => {
+              try {
+                const rawBuf = await this.rawFetches.get(relPath);
+                if (!rawBuf) return null;
+                const copy = rawBuf.slice(0);
+                const decoded = await ctx.decodeAudioData(copy);
+                return trimAndNormalizeBuffer(ctx, decoded, targetPeak);
+              } catch {
+                return null;
+              }
+            })
+          );
+          const valid = decodedList.filter((b): b is AudioBuffer => b !== null);
+          if (valid.length > 0) {
+            this.banks[group] = valid;
+            decodedAny = true;
+          }
+        })
+      );
+
+      if (decodedAny || this.hasAllSampleGroups()) {
+        this.setSampleStatus("ready");
+      }
+    } finally {
+      this.decodingInFlight = false;
     }
   }
 
@@ -345,7 +363,7 @@ class CajonAudioEngine {
       void this.ctx.resume();
     }
 
-    if (!this.decodeStarted) {
+    if (!this.decodingInFlight && !this.hasAllSampleGroups()) {
       void this.decodeAllSamples(this.ctx);
     }
 
@@ -434,9 +452,14 @@ class CajonAudioEngine {
     const ctx = this.ensureContext();
     const out = this.compressor!;
     if (Math.abs(pan) > 0.01 && typeof ctx.createStereoPanner === "function") {
+      const clamped = Math.max(-1, Math.min(1, pan));
+      const panKey = Math.round(clamped * 20);
+      const cached = this.pannerPool.get(panKey);
+      if (cached) return cached;
       const panner = ctx.createStereoPanner();
-      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      panner.pan.value = panKey / 20;
       panner.connect(out);
+      this.pannerPool.set(panKey, panner);
       return panner;
     }
     return out;
@@ -482,15 +505,25 @@ class CajonAudioEngine {
 
   public stopSustainedVoices(): void {
     if (!this.ctx) return;
-    this.chokeOpenHiHats(this.ctx.currentTime, 0.02);
+    this.chokeOpenHiHats(this.ctx.currentTime, 0.018, true);
   }
 
-  private chokeOpenHiHats(when: number, fadeSec = 0.016): void {
+  private chokeOpenHiHats(when: number, fadeSec = 0.016, includeFuture = false): void {
     const remaining: ActiveChokeVoice[] = [];
     for (const voice of this.activeOpenHats) {
       if (voice.endTime <= when) continue;
       if (voice.startTime > when) {
-        remaining.push(voice);
+        if (!includeFuture) {
+          remaining.push(voice);
+          continue;
+        }
+        try {
+          voice.gain.gain.cancelScheduledValues(when);
+          voice.gain.gain.setValueAtTime(0.0001, when);
+          voice.source.stop(when + 0.005);
+        } catch {
+          // Ignore already-stopped nodes
+        }
         continue;
       }
       try {
