@@ -529,6 +529,8 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
         }
       }
       loadedVideoIdRef.current = videoId;
+      pendingPlayRef.current = false;
+      latestPropsRef.current.onPlayStateChange?.(false);
       setPlayerError("");
       try {
         p.cueVideoById({
@@ -579,7 +581,7 @@ export const YouTubeLessonPlayer = forwardRef<YouTubePlayerHandle, YouTubeLesson
               href={`https://www.youtube.com/watch?v=${videoId}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-3 inline-flex h-9 items-center rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
+              className="mt-3 inline-flex h-9 items-center rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground outline-hidden hover:bg-primary-hover"
             >
               Mở trực tiếp trên YouTube
             </a>

@@ -1902,7 +1902,7 @@ export function PracticeStudioView({
                       cajonAudio.triggerZone("snare-l", 1, cajonVolume / 100);
                     }
                   }}
-                  className="flex min-h-14 cursor-pointer flex-col items-start justify-between rounded-xl border border-border-strong bg-background p-3 text-left outline-hidden transition-colors hover:bg-secondary active:bg-foreground active:text-surface"
+                  className="flex min-h-14 cursor-pointer flex-col items-start justify-between rounded-xl border border-border-strong bg-background p-3 text-left outline-hidden transition-colors touch-none select-none hover:bg-secondary active:bg-foreground active:text-surface"
                 >
                   <span className="text-xs font-semibold">Snare Trái (S)</span>
                   <span className="text-xs text-pretty text-muted">Phím D · Mép trên</span>
@@ -1919,7 +1919,7 @@ export function PracticeStudioView({
                       cajonAudio.triggerZone("snare-r", 1, cajonVolume / 100);
                     }
                   }}
-                  className="flex min-h-14 cursor-pointer flex-col items-start justify-between rounded-xl border border-border-strong bg-background p-3 text-left outline-hidden transition-colors hover:bg-secondary active:bg-foreground active:text-surface"
+                  className="flex min-h-14 cursor-pointer flex-col items-start justify-between rounded-xl border border-border-strong bg-background p-3 text-left outline-hidden transition-colors touch-none select-none hover:bg-secondary active:bg-foreground active:text-surface"
                 >
                   <span className="text-xs font-semibold">Snare Phải (S)</span>
                   <span className="text-xs text-pretty text-muted">Phím K · Mép trên</span>
@@ -1936,7 +1936,7 @@ export function PracticeStudioView({
                       cajonAudio.triggerZone("ghost-l", 1, cajonVolume / 100);
                     }
                   }}
-                  className="flex min-h-14 cursor-pointer flex-col items-start justify-between rounded-xl border border-border-strong bg-background p-3 text-left outline-hidden transition-colors hover:bg-secondary active:bg-secondary-hover"
+                  className="flex min-h-14 cursor-pointer flex-col items-start justify-between rounded-xl border border-border-strong bg-background p-3 text-left outline-hidden transition-colors touch-none select-none hover:bg-secondary active:bg-secondary-hover"
                 >
                   <span className="text-xs font-semibold">Hi-Hat / Ghost (g)</span>
                   <span className="text-xs text-pretty text-muted">Phím S / L · Góc trên</span>
@@ -1953,7 +1953,7 @@ export function PracticeStudioView({
                       cajonAudio.triggerZone("bass", 1, cajonVolume / 100);
                     }
                   }}
-                  className="flex min-h-14 cursor-pointer flex-col items-start justify-between rounded-xl bg-primary-light p-3 text-left text-primary outline-hidden transition-colors hover:bg-primary hover:text-primary-foreground"
+                  className="flex min-h-14 cursor-pointer flex-col items-start justify-between rounded-xl bg-primary-light p-3 text-left text-primary outline-hidden transition-colors touch-none select-none hover:bg-primary hover:text-primary-foreground"
                 >
                   <span className="text-xs font-semibold">Kick / Bass (B)</span>
                   <span className="text-xs text-pretty">Phím F / J · 1/3 trên–giữa</span>

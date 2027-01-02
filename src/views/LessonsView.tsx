@@ -1560,7 +1560,7 @@ function LessonImportModal({
             type="button"
             aria-label="Đóng hộp nhập bài giảng"
             onClick={onClose}
-            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-item-hover hover:text-foreground"
+            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted outline-hidden hover:bg-item-hover hover:text-foreground"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -1682,7 +1682,7 @@ function LessonImportModal({
                     const allChecked = selectedCount === previewItems.length;
                     setPreviewItems((prev) => prev.map((it) => ({ ...it, selected: !allChecked })));
                   }}
-                  className="cursor-pointer font-medium text-primary hover:underline"
+                  className="cursor-pointer font-medium text-primary outline-hidden hover:underline"
                 >
                   {selectedCount === previewItems.length ? "Bỏ chọn hết" : "Chọn tất cả"}
                 </button>
@@ -1698,17 +1698,23 @@ function LessonImportModal({
                       key={item.id}
                       className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-background p-2.5"
                     >
-                      <input
-                        type="checkbox"
-                        checked={item.selected}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setPreviewItems((prev) =>
-                            prev.map((it) => (it.id === item.id ? { ...it, selected: checked } : it))
-                          );
-                        }}
-                        className="size-4 accent-primary"
-                      />
+                      <span className="relative inline-flex shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={item.selected}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setPreviewItems((prev) =>
+                              prev.map((it) => (it.id === item.id ? { ...it, selected: checked } : it))
+                            );
+                          }}
+                          className="peer size-5 cursor-pointer appearance-none rounded-md border-[1.5px] border-border-strong bg-surface outline-hidden transition-colors not-checked:hover:border-foreground checked:border-primary checked:bg-primary"
+                        />
+                        <Check
+                          className="pointer-events-none absolute inset-0 m-auto size-3.5 stroke-[3] text-primary-foreground opacity-0 peer-checked:opacity-100"
+                          aria-hidden="true"
+                        />
+                      </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
                         <p className="text-xs text-muted">
@@ -1765,6 +1771,7 @@ function LessonFormModal({
   const [grooveId, setGrooveId] = useState<string>("");
   const [bpmInput, setBpmInput] = useState<string>("88");
   const [fetchingTitle, setFetchingTitle] = useState(false);
+  const [fetchHint, setFetchHint] = useState("");
   const [errors, setErrors] = useState<{ url?: string; title?: string; bpm?: string }>({});
 
   useModalDialog({ open, dialogRef, initialFocusRef: urlInputRef, onClose });
@@ -1772,6 +1779,7 @@ function LessonFormModal({
   useEffect(() => {
     if (!open) return;
     setErrors({});
+    setFetchHint("");
     if (initialLesson) {
       setUrlInput(initialLesson.url);
       setTitleInput(initialLesson.title);
@@ -1816,16 +1824,22 @@ function LessonFormModal({
       }));
       return;
     }
+    setFetchHint("");
     setFetchingTitle(true);
     try {
       const title = await fetchYouTubeVideoTitle(parsed.videoId);
       if (title) {
         setTitleInput(title);
+        setErrors((p) => ({ ...p, title: undefined }));
         const inferred = inferGrooveFromTitle(title);
         if (inferred && !grooveId) {
           setGrooveId(inferred.grooveId);
           setBpmInput(String(inferred.bpm));
         }
+      } else {
+        setFetchHint(
+          "Không đọc được tiêu đề tự động (video có thể đang Riêng tư hoặc ngoại tuyến). Hãy nhập tên bài ở ô bên dưới."
+        );
       }
     } finally {
       setFetchingTitle(false);
@@ -1900,7 +1914,7 @@ function LessonFormModal({
             type="button"
             aria-label="Đóng hộp thêm bài giảng"
             onClick={onClose}
-            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-item-hover hover:text-foreground"
+            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted outline-hidden hover:bg-item-hover hover:text-foreground"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -1920,6 +1934,7 @@ function LessonFormModal({
                 value={urlInput}
                 onChange={(e) => {
                   setUrlInput(e.target.value);
+                  setFetchHint("");
                   setErrors((p) => ({ ...p, url: undefined }));
                 }}
                 placeholder="https://youtu.be/... hoặc https://www.youtube.com/watch?v=..."
@@ -1941,6 +1956,9 @@ function LessonFormModal({
               </Button>
             </div>
             {errors.url ? <p className="text-xs text-rose-700">{errors.url}</p> : null}
+            {!errors.url && fetchHint ? (
+              <p className="text-xs text-pretty text-muted">{fetchHint}</p>
+            ) : null}
           </div>
 
           <div className="space-y-1.5">
@@ -2004,7 +2022,10 @@ function LessonFormModal({
                 min={40}
                 max={180}
                 value={bpmInput}
-                onChange={(e) => setBpmInput(e.target.value)}
+                onChange={(e) => {
+                  setBpmInput(e.target.value);
+                  setErrors((p) => ({ ...p, bpm: undefined }));
+                }}
                 className={cn(
                   "h-11 w-full rounded-xl border bg-surface px-3 text-base tabular-nums text-foreground outline-hidden md:h-10 md:text-sm",
                   errors.bpm
